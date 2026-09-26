@@ -14,7 +14,7 @@ PORT="${EVALNET_PORT:-4700}"
 REGISTRY="$(cd "$REGISTRY" && pwd)"
 mkdir -p "$PROJECT/.evalnet/local"
 
-args=(--rm -i
+args=(--rm -i --init  # --init: node is not PID 1, so Ctrl+C reaches it
   -v "$PROJECT:/project:ro"
   -v "$PROJECT/.evalnet/local:/project/.evalnet/local"
   -v "$REGISTRY:/registry"
