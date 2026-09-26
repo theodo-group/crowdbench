@@ -1,0 +1,6 @@
+id: cc-haiku-js-v1
+harness:
+  type: claude-code
+model: haiku
+skills:
+  - js-conventions@v1

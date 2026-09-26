@@ -1,0 +1,32 @@
+name: eval-net
+
+services:
+  # Development shell: `docker compose run --rm dev npm test`
+  dev:
+    build:
+      context: .
+      target: dev
+    working_dir: /app
+    volumes:
+      - .:/app
+      - /app/node_modules       # don't let the host shadow container deps
+    environment:
+      - ANTHROPIC_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
+    networks: [devnet]
+
+  # Dashboard over the example registry: https://evalnet.<tld> via portless
+  dashboard:
+    build:
+      context: .
+      target: runtime
+    command: ["serve", "--port", "4700"]
+    volumes:
+      - ./examples/registry:/registry:ro
+    ports:
+      - "127.0.0.1:${EVALNET_PORT:-4700}:4700"
+    networks: [devnet]
+
+networks:
+  devnet:
+    external: true

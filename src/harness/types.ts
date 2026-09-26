@@ -1,0 +1,52 @@
+import type { ResolvedSkill } from '../registry.js';
+import type { Candidate, Usage } from '../schema.js';
+
+export interface TrialContext {
+  workDir: string;
+  /** Fresh HOME for this trial: no user-level settings, skills or memory leak in. */
+  homeDir: string;
+  transcriptPath: string;
+}
+
+export interface AgentInput {
+  prompt: string;
+  candidate: Candidate;
+  timeoutSec: number;
+  maxCostUsd?: number;
+}
+
+export interface AgentOutput {
+  status: 'completed' | 'timeout' | 'budget_exceeded' | 'harness_error';
+  usage: Usage;
+  turns: number | null;
+  toolCalls: number | null;
+  /** Skills the agent actually loaded (not just had available). */
+  skillsInvoked: string[];
+  durationSec: number;
+  error?: string;
+}
+
+export interface HarnessAdapter {
+  name: string;
+  version(): Promise<string>;
+  installSkills(skills: ResolvedSkill[], ctx: TrialContext): Promise<void>;
+  run(input: AgentInput, ctx: TrialContext): Promise<AgentOutput>;
+}
+
+export const emptyUsage = (): Usage => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+  costUsd: null,
+});
+
+export function addUsage(a: Usage, b: Usage): Usage {
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+    costUsd: a.costUsd === null && b.costUsd === null ? null : (a.costUsd ?? 0) + (b.costUsd ?? 0),
+  };
+}

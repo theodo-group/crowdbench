@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { isChecked, loadProject, type Project, writeCheck } from './project.js';
+import { loadRegistry, loadResults, type Registry, writeRegistryResult } from './registry.js';
+import {
+  caseFullId,
+  checkCase,
+  evalForCase,
+  existingTrials,
+  type ResolvedCandidate,
+  resolveCandidate,
+  runTrial,
+} from './runner.js';
+import type { Result } from './schema.js';
+import { serve } from './server.js';
+import { candidateStats } from './stats.js';
+
+const USAGE = `evalnet — distributed evals of skills, agents, harnesses and models
+
+Usage:
+  evalnet list [--all]                         open evals, my matching cases, missing trials
+  evalnet validate                             validate the registry and the project config
+  evalnet check <case>... | --all              self-check cases (initial fails, reference passes)
+  evalnet contribute <eval> [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
+                                               run the missing trials, write results to the registry
+  evalnet run --case ID --candidate ID [--trials N] [--keep]
+                                               ad-hoc trials; results stay local (.evalnet/local/runs)
+  evalnet serve [--port 4700] [--host 0.0.0.0] dashboard over the registry (+ local runs)
+
+Options:
+  --registry DIR   registry clone (default: $EVALNET_REGISTRY_DIR or /registry)
+  --project DIR    project with .evalnet/ (default: current directory)
+`;
+
+const { values: opts, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    registry: { type: 'string' },
+    project: { type: 'string' },
+    all: { type: 'boolean' },
+    trials: { type: 'string' },
+    candidate: { type: 'string', multiple: true },
+    case: { type: 'string' },
+    'dry-run': { type: 'boolean' },
+    force: { type: 'boolean' },
+    'allow-unchecked': { type: 'boolean' },
+    keep: { type: 'boolean' },
+    port: { type: 'string' },
+    host: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+
+const registryDir = resolve(opts.registry ?? process.env.EVALNET_REGISTRY_DIR ?? '/registry');
+const projectDir = resolve(opts.project ?? process.cwd());
+const hasProject = () => existsSync(join(projectDir, '.evalnet', 'config.yaml'));
+
+const fmt = {
+  pct: (x: number | null) => (x === null ? '–' : `${(x * 100).toFixed(0)}%`),
+  usd: (x: number | null) => (x === null ? '–' : `$${x.toFixed(x < 1 ? 3 : 2)}`),
+  num: (x: number | null) => (x === null ? '–' : Math.round(x).toLocaleString('en-US')),
+  sec: (x: number | null) => (x === null ? '–' : `${x.toFixed(0)}s`),
+};
+
+function table(rows: string[][]): string {
+  const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => (r[i] ?? '').length)));
+  return rows.map((r) => r.map((c, i) => c.padEnd(widths[i]!)).join('  ').trimEnd()).join('\n');
+}
+
+const log = (msg: string) => console.error(`  · ${msg}`);
+
+function trialsOption(): number | undefined {
+  if (opts.trials === undefined) return undefined;
+  const n = Number(opts.trials);
+  if (!Number.isInteger(n) || n < 1) throw new Error('--trials must be a positive integer');
+  return n;
+}
+
+async function candidatesOf(registry: Registry, ids: string[]): Promise<ResolvedCandidate[]> {
+  return Promise.all(ids.map((id) => resolveCandidate(registry, id)));
+}
+
+/** Local cases bound to an eval; broken bindings are reported and skipped. */
+function casesFor(registry: Registry, project: Project, evalId: string): string[] {
+  const out: string[] = [];
+  for (const { def } of project.cases.values()) {
+    if (def.eval.split('@')[0] !== evalId) continue;
+    try {
+      evalForCase(registry, def);
+      out.push(def.id);
+    } catch (err) {
+      console.error(`  ! ${(err as Error).message}`);
+    }
+  }
+  return out;
+}
+
+async function cmdList() {
+  const registry = await loadRegistry(registryDir);
+  const project = hasProject() ? await loadProject(projectDir) : undefined;
+  const results = await loadResults(registryDir);
+  const evals = [...registry.evals.values()].filter((e) => opts.all || e.def.status === 'open');
+  if (evals.length === 0) console.log('No open evals.');
+  for (const e of evals) {
+    const d = e.def;
+    console.log(`\n${d.id}@${d.version}  [${d.status}]  ${d.title}`);
+    console.log(`  candidates: ${d.candidates.join(', ')}${d.baseline ? `  (baseline: ${d.baseline})` : ''}`);
+    if (!project) continue;
+    const cases = casesFor(registry, project, d.id);
+    if (cases.length === 0) {
+      console.log('  no local case — add one in .evalnet/cases/ to contribute');
+      continue;
+    }
+    const candidates = await candidatesOf(registry, d.candidates);
+    const rows = [['case', 'checked', ...candidates.map((c) => c.def.id)]];
+    for (const caseId of cases) {
+      const checked = await isChecked(project, caseId, e.hash);
+      rows.push([
+        caseId,
+        checked ? 'yes' : 'no',
+        ...candidates.map((c) => {
+          const have = existingTrials(results, e, caseFullId(project, caseId), c.def.id, c.hash).length;
+          return `${have}/${d.trialsPerCase}`;
+        }),
+      ]);
+    }
+    console.log(
+      table(rows)
+        .split('\n')
+        .map((l) => `  ${l}`)
+        .join('\n'),
+    );
+  }
+}
+
+async function cmdValidate() {
+  const registry = await loadRegistry(registryDir);
+  for (const { def } of registry.candidates.values()) await resolveCandidate(registry, def.id);
+  console.log(`registry ok: ${registry.evals.size} evals, ${registry.candidates.size} candidates`);
+  if (hasProject()) {
+    const project = await loadProject(projectDir);
+    for (const { def } of project.cases.values()) evalForCase(registry, def);
+    console.log(`project ok: contributor ${project.config.contributor}, ${project.cases.size} cases`);
+  }
+}
+
+async function cmdCheck() {
+  const registry = await loadRegistry(registryDir);
+  const project = await loadProject(projectDir);
+  const ids = opts.all ? [...project.cases.keys()] : positionals.slice(1);
+  if (ids.length === 0) throw new Error('usage: evalnet check <case>... | --all');
+  let failed = 0;
+  for (const caseId of ids) {
+    console.log(`checking ${caseId}`);
+    const kase = project.cases.get(caseId);
+    if (!kase) throw new Error(`unknown case "${caseId}"`);
+    const evalLoaded = evalForCase(registry, kase.def);
+    const outcome = await checkCase(registry, project, caseId, log);
+    await writeCheck(project, caseId, {
+      caseHash: kase.hash,
+      evalId: evalLoaded.def.id,
+      evalHash: evalLoaded.hash,
+      ...outcome,
+      at: new Date().toISOString(),
+    });
+    console.log(`  ${outcome.passed ? 'PASS' : 'FAIL'}: ${outcome.message}`);
+    if (!outcome.passed) failed++;
+  }
+  if (failed) process.exitCode = 1;
+}
+
+function printTrial(r: Result, artifactsDir: string) {
+  const verdict = r.status === 'completed' ? (r.passed ? 'PASS' : 'FAIL') : r.status.toUpperCase();
+  console.log(
+    `  ${verdict}  ${r.candidate.id}  ${r.case.id} #${r.trial}  score ${r.score.toFixed(2)}  ` +
+      `${fmt.usd(r.usage.costUsd)}  ${fmt.num(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreationTokens)} in / ` +
+      `${fmt.num(r.usage.outputTokens)} out  ${fmt.sec(r.time.agentSec)}  ${r.turns ?? '–'} turns  ` +
+      `skills: ${r.skillsInvoked.join(', ') || 'none used'}`,
+  );
+  if (r.error) console.log(`    error: ${r.error.split('\n')[0]}`);
+  console.log(`    artifacts: ${artifactsDir}`);
+}
+
+function printSummary(results: Result[]) {
+  const ids = [...new Set(results.map((r) => r.candidate.id))];
+  const rows = [['candidate', 'valid', 'success', 'score', 'cost/trial', 'cost/success', 'agent p50', 'skill used']];
+  for (const id of ids) {
+    const s = candidateStats(id, results.filter((r) => r.candidate.id === id));
+    rows.push([id, `${s.valid}/${s.trials}`, fmt.pct(s.successRate), s.meanScore?.toFixed(2) ?? '–',
+      fmt.usd(s.meanCostUsd), fmt.usd(s.costPerSuccessUsd), fmt.sec(s.agentSecP50), fmt.pct(s.skillUseRate)]);
+  }
+  console.log(`\n${table(rows)}`);
+}
+
+async function cmdContribute() {
+  const evalId = positionals[1];
+  if (!evalId) throw new Error('usage: evalnet contribute <eval>');
+  const registry = await loadRegistry(registryDir);
+  const project = await loadProject(projectDir);
+  const evalLoaded = registry.evals.get(evalId);
+  if (!evalLoaded) throw new Error(`unknown eval "${evalId}"`);
+  const d = evalLoaded.def;
+  if (d.status !== 'open' && !opts.force) throw new Error(`eval ${evalId} is ${d.status} (use --force to run anyway)`);
+  const wanted = opts.candidate ?? d.candidates;
+  for (const c of wanted) if (!d.candidates.includes(c)) throw new Error(`${c} is not a candidate of ${evalId}`);
+  const candidates = await candidatesOf(registry, wanted);
+  const results = await loadResults(registryDir);
+  const extra = trialsOption();
+
+  const plan: { caseId: string; candidate: ResolvedCandidate; trial: number; checked: boolean }[] = [];
+  for (const caseId of casesFor(registry, project, evalId)) {
+    const checked = await isChecked(project, caseId, evalLoaded.hash);
+    if (!checked && !opts['allow-unchecked']) {
+      console.error(`  ! skipping ${caseId}: not checked against this eval version — run \`evalnet check ${caseId}\``);
+      continue;
+    }
+    for (const candidate of candidates) {
+      const have = existingTrials(results, evalLoaded, caseFullId(project, caseId), candidate.def.id, candidate.hash).length;
+      const n = extra ?? Math.max(0, d.trialsPerCase - have);
+      for (let i = 1; i <= n; i++) plan.push({ caseId, candidate, trial: have + i, checked });
+    }
+  }
+  // Interleave candidates so time-dependent effects (API load, rate limits) hit them evenly.
+  plan.sort((a, b) => a.trial - b.trial || a.caseId.localeCompare(b.caseId));
+
+  console.log(`${evalId}@${d.version}: ${plan.length} trial(s) to run`);
+  for (const p of plan) console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
+  if (opts['dry-run'] || plan.length === 0) return;
+
+  const done: Result[] = [];
+  for (const [i, p] of plan.entries()) {
+    console.log(`\n[${i + 1}/${plan.length}] ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
+    const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, log });
+    const path = await writeRegistryResult(registryDir, result);
+    printTrial(result, artifactsDir);
+    console.log(`    result: ${path}`);
+    done.push(result);
+  }
+  printSummary(done);
+  console.log('\nPublish: commit and push results/ in the registry clone.');
+}
+
+async function cmdRun() {
+  if (!opts.case || !opts.candidate?.length) throw new Error('usage: evalnet run --case ID --candidate ID');
+  const registry = await loadRegistry(registryDir);
+  const project = await loadProject(projectDir);
+  const kase = project.cases.get(opts.case);
+  if (!kase) throw new Error(`unknown case "${opts.case}"`);
+  const evalLoaded = evalForCase(registry, kase.def);
+  const checked = await isChecked(project, opts.case, evalLoaded.hash);
+  const candidates = await candidatesOf(registry, opts.candidate);
+  const n = trialsOption() ?? 1;
+  const done: Result[] = [];
+  for (let t = 1; t <= n; t++) {
+    for (const candidate of candidates) {
+      console.log(`\n${opts.case} × ${candidate.def.id} #${t}`);
+      const { result, artifactsDir } = await runTrial({ registry, project, caseId: opts.case, candidate, trial: t, checked, keepWorkspace: opts.keep, log });
+      printTrial(result, artifactsDir);
+      done.push(result);
+    }
+  }
+  if (done.length > 1) printSummary(done);
+}
+
+async function cmdServe() {
+  const port = Number(opts.port ?? process.env.EVALNET_PORT ?? 4700);
+  const host = opts.host ?? '0.0.0.0';
+  await loadRegistry(registryDir); // fail fast on a bad registry
+  serve({ registryDir, projectDir: hasProject() ? projectDir : undefined, port, host });
+  console.log(`dashboard on http://${host}:${port} (registry ${registryDir})`);
+}
+
+const commands: Record<string, () => Promise<void>> = {
+  list: cmdList,
+  validate: cmdValidate,
+  check: cmdCheck,
+  contribute: cmdContribute,
+  run: cmdRun,
+  serve: cmdServe,
+};
+
+const command = positionals[0];
+if (opts.help || !command || !commands[command]) {
+  console.log(USAGE);
+  process.exitCode = command && !opts.help ? 1 : 0;
+} else {
+  commands[command]!().catch((err: Error) => {
+    console.error(`error: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

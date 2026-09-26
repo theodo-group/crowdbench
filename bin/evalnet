@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Host wrapper: runs the evalnet CLI in its container.
+#   - the project (git root of the current directory) is mounted read-only,
+#     except .evalnet/local/ (local runs, checks)
+#   - the registry clone ($EVALNET_REGISTRY) is mounted read-write
+#   - auth comes from the project's ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN)
+set -euo pipefail
+
+IMAGE="${EVALNET_IMAGE:-eval-net:latest}"
+PROJECT="${EVALNET_PROJECT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+REGISTRY="${EVALNET_REGISTRY:?set EVALNET_REGISTRY to the path of your registry clone}"
+PORT="${EVALNET_PORT:-4700}"
+
+REGISTRY="$(cd "$REGISTRY" && pwd)"
+mkdir -p "$PROJECT/.evalnet/local"
+
+args=(--rm -i
+  -v "$PROJECT:/project:ro"
+  -v "$PROJECT/.evalnet/local:/project/.evalnet/local"
+  -v "$REGISTRY:/registry"
+  -e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN -e EVALNET_CONTRIBUTOR)
+[ -t 1 ] && args+=(-t)
+[ "${1:-}" = serve ] && args+=(-p "127.0.0.1:$PORT:4700")
+
+exec docker run "${args[@]}" "$IMAGE" "$@"

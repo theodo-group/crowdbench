@@ -1,0 +1,96 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
+import { loadProject } from '../src/project.js';
+import { loadRegistry } from '../src/registry.js';
+import { checkCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
+import { demoProject, testRegistry } from './helpers.js';
+
+const SOLUTION = `
+export function slugify(text) {
+  return text.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+`;
+
+/** A fake harness: "solves" the task (or not) without calling any model. */
+function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout'): HarnessAdapter {
+  return {
+    name: 'claude-code',
+    version: async () => 'fake-1',
+    installSkills: async () => {},
+    async run(_input, ctx): Promise<AgentOutput> {
+      if (behavior === 'solve') {
+        const file = join(ctx.workDir, 'src/strings.js');
+        await writeFile(file, (await readFile(file, 'utf8')) + SOLUTION);
+      }
+      return {
+        status: behavior === 'timeout' ? 'timeout' : 'completed',
+        usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.01 },
+        turns: 2,
+        toolCalls: 3,
+        skillsInvoked: ['js-conventions', 'unrelated-builtin'],
+        durationSec: 1,
+      };
+    },
+  };
+}
+
+async function setup() {
+  const registry = await loadRegistry(await testRegistry());
+  const project = await loadProject(await demoProject('acme'));
+  return { registry, project };
+}
+
+describe('runTrial', () => {
+  it('scores a solved task as passed, with hidden tests injected', async () => {
+    const { registry, project } = await setup();
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v2', { 'claude-code': fakeAdapter('solve') });
+    const { result, artifactsDir } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+
+    expect(result.status).toBe('completed');
+    expect(result.passed).toBe(true);
+    expect(result.score).toBe(1);
+    expect(result.case.id).toBe('acme/slugify');
+    expect(result.usage.costUsd).toBe(0.01);
+    expect(result.skillsInvoked).toEqual(['js-conventions']); // only the candidate's own skills
+    expect(result.details).toBeUndefined(); // egress judgment: no diff leaves
+    expect(await readFile(join(artifactsDir, 'diff.patch'), 'utf8')).toContain('slugify');
+  });
+
+  it('fails an unsolved task and strips reasons at metrics egress', async () => {
+    const { registry, project } = await setup();
+    project.config.maxEgress = 'metrics';
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v1', { 'claude-code': fakeAdapter('nothing') });
+    const { result } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+    expect(result.status).toBe('completed');
+    expect(result.passed).toBe(false);
+    expect(result.evaluators[0]!.reason).toBeUndefined();
+  });
+
+  it('records timeouts as failures without evaluating', async () => {
+    const { registry, project } = await setup();
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v1', { 'claude-code': fakeAdapter('timeout') });
+    const { result } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+    expect(result.status).toBe('timeout');
+    expect(result.passed).toBe(false);
+    expect(result.evaluators).toEqual([]);
+  });
+
+  it('candidate hash changes with the skill content', async () => {
+    const { registry } = await setup();
+    const adapters = { 'claude-code': fakeAdapter('nothing') };
+    const v1 = await resolveCandidate(registry, 'cc-haiku-js-v1', adapters);
+    const v2 = await resolveCandidate(registry, 'cc-haiku-js-v2', adapters);
+    expect(v1.hash).not.toBe(v2.hash);
+    expect(existingTrials([], registry.evals.get('add-string-helper')!, 'acme/slugify', 'cc-haiku-js-v1', v1.hash)).toEqual([]);
+  });
+});
+
+describe('checkCase', () => {
+  it('passes the demo case', async () => {
+    const { registry, project } = await setup();
+    const outcome = await checkCase(registry, project, 'slugify');
+    expect(outcome).toMatchObject({ passed: true, initialScore: 0, endScore: 1 });
+  });
+});

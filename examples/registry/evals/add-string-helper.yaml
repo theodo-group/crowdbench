@@ -1,0 +1,27 @@
+id: add-string-helper
+version: 1
+status: open
+title: Add a documented string helper to an existing module
+prompt: |
+  Add a function `{{fn}}` to `{{file}}`: {{behavior}}.
+  Export it alongside the existing functions.
+vars: [fn, file, behavior, testFile]
+candidates:
+  - cc-haiku-js-v1
+  - cc-haiku-js-v2
+baseline: cc-haiku-js-v1
+trialsPerCase: 3
+limits:
+  timeoutSec: 300
+  maxCostUsd: 0.5
+evaluators:
+  - type: command
+    run: node --test {{testFile}}
+    weight: 0.7
+  - type: llm-judge
+    model: haiku
+    rubric: |
+      The new function has a JSDoc comment documenting its parameter and return value
+      (with types), and follows the style of the existing code in the file.
+    weight: 0.3
+passThreshold: 0.8

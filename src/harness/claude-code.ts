@@ -1,0 +1,234 @@
+import { createWriteStream } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ResolvedSkill } from '../registry.js';
+import type { Usage } from '../schema.js';
+import { exec } from '../util.js';
+import { copyDir, excludeFromDiff } from '../workspace.js';
+import { type AgentInput, type AgentOutput, emptyUsage, type HarnessAdapter, type TrialContext } from './types.js';
+
+const CLAUDE_BIN = process.env.EVALNET_CLAUDE_BIN ?? 'claude';
+
+interface ApiUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+export interface ResultEvent {
+  type: 'result';
+  subtype: string;
+  is_error?: boolean;
+  total_cost_usd?: number;
+  num_turns?: number;
+  duration_ms?: number;
+  usage?: ApiUsage;
+  result?: string;
+  structured_output?: unknown;
+}
+
+export function toUsage(u: ApiUsage | undefined, costUsd: number | null): Usage {
+  return {
+    inputTokens: u?.input_tokens ?? 0,
+    outputTokens: u?.output_tokens ?? 0,
+    cacheReadTokens: u?.cache_read_input_tokens ?? 0,
+    cacheCreationTokens: u?.cache_creation_input_tokens ?? 0,
+    costUsd,
+  };
+}
+
+/**
+ * Incremental parser for `--output-format stream-json`. Keeps the final result event
+ * and, as a fallback for killed runs, sums usage of assistant messages (deduplicated by id).
+ */
+export class StreamParser {
+  result: ResultEvent | undefined;
+  private messages = new Map<string, ApiUsage>();
+  private tools = new Map<string, { name: string; input: any }>();
+
+  push(line: string): void {
+    if (!line.trim()) return;
+    let event: any;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (event.type === 'result') this.result = event as ResultEvent;
+    else if (event.type === 'assistant' && event.message?.id) {
+      if (event.message.usage) this.messages.set(event.message.id, event.message.usage);
+      for (const block of event.message.content ?? []) {
+        if (block?.type === 'tool_use' && block.id) this.tools.set(block.id, { name: block.name, input: block.input });
+      }
+    }
+  }
+
+  usage(): Usage {
+    if (this.result) return toUsage(this.result.usage, this.result.total_cost_usd ?? null);
+    const sum = emptyUsage();
+    for (const u of this.messages.values()) {
+      sum.inputTokens += u.input_tokens ?? 0;
+      sum.outputTokens += u.output_tokens ?? 0;
+      sum.cacheReadTokens += u.cache_read_input_tokens ?? 0;
+      sum.cacheCreationTokens += u.cache_creation_input_tokens ?? 0;
+    }
+    return sum; // cost unknown without the result event
+  }
+
+  toolCalls(): number {
+    return this.tools.size;
+  }
+
+  /** Skills loaded through the Skill tool, or by reading their SKILL.md directly. */
+  skillsInvoked(): string[] {
+    const names = new Set<string>();
+    for (const { name, input } of this.tools.values()) {
+      if (name === 'Skill' && typeof input?.skill === 'string') names.add(input.skill.replace(/^\//, ''));
+      const m = typeof input?.file_path === 'string' && input.file_path.match(/\.claude\/skills\/([^/]+)\//);
+      if (m) names.add(m[1]);
+    }
+    return [...names].sort();
+  }
+
+  turns(): number | null {
+    return this.result?.num_turns ?? (this.messages.size || null);
+  }
+}
+
+/** Environment for a claude process isolated in its own HOME. */
+export function isolatedEnv(homeDir: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: homeDir };
+  delete env.CLAUDE_CONFIG_DIR;
+  env.DISABLE_AUTOUPDATER = '1';
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+  return env;
+}
+
+export function mapStatus(result: ResultEvent | undefined, timedOut: boolean): AgentOutput['status'] {
+  if (timedOut) return 'timeout';
+  if (!result) return 'harness_error';
+  if (result.subtype.includes('budget')) return 'budget_exceeded';
+  // error_max_turns and similar are the agent's failure, not the harness's: evaluate what it produced.
+  if (result.subtype === 'success' || result.subtype.startsWith('error_max')) return 'completed';
+  return 'harness_error';
+}
+
+let versionPromise: Promise<string> | undefined;
+
+export const claudeCode: HarnessAdapter = {
+  name: 'claude-code',
+
+  version() {
+    versionPromise ??= exec(CLAUDE_BIN, ['--version']).then((r) => r.stdout.trim().split(/\s+/)[0] || 'unknown');
+    return versionPromise;
+  },
+
+  async installSkills(skills: ResolvedSkill[], ctx: TrialContext) {
+    for (const skill of skills) await copyDir(skill.path, join(ctx.workDir, '.claude', 'skills', skill.name));
+    if (skills.length) await excludeFromDiff(ctx.workDir, ['/.claude/skills/']);
+  },
+
+  async run(input: AgentInput, ctx: TrialContext): Promise<AgentOutput> {
+    await mkdir(ctx.homeDir, { recursive: true });
+    const args = [
+      '-p',
+      input.prompt,
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--model',
+      input.candidate.model,
+      '--permission-mode',
+      'bypassPermissions',
+      '--setting-sources',
+      'project,local',
+      '--no-session-persistence',
+      ...(input.maxCostUsd ? ['--max-budget-usd', String(input.maxCostUsd)] : []),
+      ...input.candidate.harness.args,
+    ];
+    const transcript = createWriteStream(ctx.transcriptPath);
+    const parser = new StreamParser();
+    try {
+      const r = await exec(CLAUDE_BIN, args, {
+        cwd: ctx.workDir,
+        env: isolatedEnv(ctx.homeDir),
+        timeoutSec: input.timeoutSec,
+        onLine: (line) => {
+          transcript.write(`${line}\n`);
+          parser.push(line);
+        },
+      });
+      const status = mapStatus(parser.result, r.timedOut);
+      return {
+        status,
+        usage: parser.usage(),
+        turns: parser.turns(),
+        toolCalls: parser.toolCalls(),
+        skillsInvoked: parser.skillsInvoked(),
+        durationSec: parser.result?.duration_ms ? parser.result.duration_ms / 1000 : r.durationSec,
+        error: status === 'harness_error' ? (r.stderr.trim() || parser.result?.result || `exit ${r.code}`).slice(0, 2000) : undefined,
+      };
+    } catch (err) {
+      return {
+        status: 'harness_error',
+        usage: parser.usage(),
+        turns: null,
+        toolCalls: null,
+        skillsInvoked: [],
+        durationSec: 0,
+        error: String(err),
+      };
+    } finally {
+      await new Promise((res) => transcript.end(res));
+    }
+  },
+};
+
+export interface PrintResult {
+  ok: boolean;
+  result: ResultEvent | undefined;
+  usage: Usage;
+  error?: string;
+}
+
+/** One-shot `claude -p` with no tools, used by the LLM judge. */
+export async function claudePrint(opts: {
+  prompt: string;
+  model: string;
+  jsonSchema?: object;
+  cwd: string;
+  homeDir: string;
+  timeoutSec: number;
+}): Promise<PrintResult> {
+  await mkdir(opts.homeDir, { recursive: true });
+  const args = [
+    '-p',
+    '--output-format',
+    'json',
+    '--model',
+    opts.model,
+    '--tools',
+    '',
+    '--no-session-persistence',
+    ...(opts.jsonSchema ? ['--json-schema', JSON.stringify(opts.jsonSchema)] : []),
+  ];
+  // Prompt goes through stdin: diffs can exceed argv limits.
+  const r = await exec(CLAUDE_BIN, args, {
+    cwd: opts.cwd,
+    env: isolatedEnv(opts.homeDir),
+    timeoutSec: opts.timeoutSec,
+    input: opts.prompt,
+  });
+  let result: ResultEvent | undefined;
+  try {
+    result = JSON.parse(r.stdout) as ResultEvent;
+  } catch {
+    /* handled below */
+  }
+  const usage = toUsage(result?.usage, result?.total_cost_usd ?? null);
+  if (!result || result.is_error || r.code !== 0) {
+    return { ok: false, result, usage, error: (r.timedOut ? 'timeout' : r.stderr.trim() || result?.result || r.stdout).slice(0, 2000) };
+  }
+  return { ok: true, result, usage };
+}

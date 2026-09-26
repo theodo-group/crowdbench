@@ -1,0 +1,342 @@
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCommand, runEvaluators, weightedScore } from './evaluators/index.js';
+import { claudeCode } from './harness/claude-code.js';
+import { emptyUsage, type HarnessAdapter } from './harness/types.js';
+import { parseEvalRef, type Project } from './project.js';
+import { type Loaded, type Registry, type ResolvedSkill, resolveSkill } from './registry.js';
+import {
+  type CaseDef,
+  type Candidate,
+  type EvalDef,
+  type EvaluatorResult,
+  egressAllows,
+  INFRA_ERRORS,
+  minEgress,
+  type Result,
+  type TrialStatus,
+} from './schema.js';
+import { newRunId, renderTemplate, sh, shortHash, truncate } from './util.js';
+import {
+  collectDiff,
+  injectFiles,
+  markStart,
+  prepareWorkspace,
+  referenceDiff,
+  resolveCommit,
+} from './workspace.js';
+
+export const ADAPTERS: Record<string, HarnessAdapter> = { 'claude-code': claudeCode };
+
+const SETUP_TIMEOUT_SEC = 900;
+
+export interface ResolvedCandidate {
+  def: Candidate;
+  adapter: HarnessAdapter;
+  harnessVersion: string;
+  skills: ResolvedSkill[];
+  hash: string;
+}
+
+export async function resolveCandidate(
+  registry: Registry,
+  id: string,
+  adapters: Record<string, HarnessAdapter> = ADAPTERS,
+): Promise<ResolvedCandidate> {
+  const loaded = registry.candidates.get(id);
+  if (!loaded) throw new Error(`unknown candidate "${id}"`);
+  const def = loaded.def;
+  const adapter = adapters[def.harness.type];
+  if (!adapter) throw new Error(`candidate ${id}: no adapter for harness "${def.harness.type}"`);
+  const harnessVersion = await adapter.version();
+  const skills = await Promise.all(def.skills.map((s) => resolveSkill(registry.dir, s)));
+  const hash = shortHash(
+    JSON.stringify({
+      harness: def.harness,
+      harnessVersion,
+      model: def.model,
+      skills: skills.map((s) => [s.name, s.version, s.hash]),
+    }),
+  );
+  return { def, adapter, harnessVersion, skills, hash };
+}
+
+/** Finds the registry eval a case points to, enforcing a version pin if any. */
+export function evalForCase(registry: Registry, kase: CaseDef): Loaded<EvalDef> {
+  const ref = parseEvalRef(kase.eval);
+  const loaded = registry.evals.get(ref.id);
+  if (!loaded) throw new Error(`case ${kase.id}: unknown eval "${ref.id}"`);
+  if (ref.version !== undefined && ref.version !== loaded.def.version) {
+    throw new Error(`case ${kase.id}: pinned to ${ref.id}@${ref.version} but the registry has version ${loaded.def.version}`);
+  }
+  const missing = loaded.def.vars.filter((v) => kase.vars[v] === undefined);
+  if (missing.length) throw new Error(`case ${kase.id}: missing vars ${missing.join(', ')}`);
+  return loaded;
+}
+
+export const caseFullId = (project: Project, caseId: string) => `${project.config.contributor}/${caseId}`;
+
+export const isValid = (r: Result) => !INFRA_ERRORS.includes(r.status);
+
+/** Valid trials already recorded for (eval version, case, candidate hash). */
+export function existingTrials(
+  results: Result[],
+  evalDef: Loaded<EvalDef>,
+  fullCaseId: string,
+  candidateId: string,
+  candidateHash: string,
+): Result[] {
+  return results.filter(
+    (r) =>
+      r.eval.id === evalDef.def.id &&
+      r.eval.version === evalDef.def.version &&
+      r.case.id === fullCaseId &&
+      r.candidate.id === candidateId &&
+      r.candidate.hash === candidateHash &&
+      isValid(r),
+  );
+}
+
+export interface TrialOptions {
+  registry: Registry;
+  project: Project;
+  caseId: string;
+  candidate: ResolvedCandidate;
+  trial: number;
+  checked: boolean;
+  keepWorkspace?: boolean;
+  workRoot?: string;
+  log?: (msg: string) => void;
+}
+
+export interface TrialOutcome {
+  /** Filtered by egress — what may leave the machine. */
+  result: Result;
+  /** Local artifacts: full result, transcript, diff. */
+  artifactsDir: string;
+}
+
+export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
+  const { registry, project, candidate } = opts;
+  const log = opts.log ?? (() => {});
+  const kase = project.cases.get(opts.caseId);
+  if (!kase) throw new Error(`unknown case "${opts.caseId}"`);
+  const evalLoaded = evalForCase(registry, kase.def);
+  const evalDef = evalLoaded.def;
+  const caseDef = kase.def;
+  const prompt = renderTemplate(evalDef.prompt, caseDef.vars);
+
+  const runId = newRunId();
+  const startedAt = new Date().toISOString();
+  const t0 = Date.now();
+  const trialDir = join(opts.workRoot ?? join(tmpdir(), 'evalnet'), runId);
+  const workDir = join(trialDir, 'work');
+  const artifactsDir = join(project.localDir, 'runs', runId);
+  await mkdir(artifactsDir, { recursive: true });
+  const ctx = { workDir, homeDir: join(trialDir, 'home'), transcriptPath: join(artifactsDir, 'transcript.jsonl') };
+
+  let status: TrialStatus = 'completed';
+  let error: string | undefined;
+  let setupSec = 0;
+  let agentSec = 0;
+  let evalSec = 0;
+  let usage = emptyUsage();
+  let evalUsage = emptyUsage();
+  let turns: number | null = null;
+  let toolCalls: number | null = null;
+  let skillsInvoked: string[] = [];
+  let evaluators: EvaluatorResult[] = [];
+  let score = 0;
+  let diff = '';
+
+  try {
+    // prepare + setup
+    const tSetup = Date.now();
+    try {
+      log('preparing workspace');
+      const initial = await resolveCommit(project.dir, caseDef.initialState);
+      await prepareWorkspace(project.dir, initial, workDir);
+      await candidate.adapter.installSkills(candidate.skills, ctx);
+      for (const command of caseDef.setup) {
+        log(`setup: ${command}`);
+        const r = await sh(command, { cwd: workDir, timeoutSec: SETUP_TIMEOUT_SEC });
+        if (r.code !== 0) throw new Error(`setup \`${command}\` failed (${r.code}): ${truncate(r.stderr || r.stdout, 2000)}`);
+      }
+    } catch (err) {
+      status = 'setup_error';
+      error = String(err);
+    }
+    const start = status === 'completed' ? await markStart(workDir) : '';
+    setupSec = (Date.now() - tSetup) / 1000;
+
+    // agent
+    if (status === 'completed') {
+      log(`running ${candidate.def.id} (${candidate.def.model})`);
+      const out = await candidate.adapter.run(
+        { prompt, candidate: candidate.def, timeoutSec: evalDef.limits.timeoutSec, maxCostUsd: evalDef.limits.maxCostUsd },
+        ctx,
+      );
+      status = out.status;
+      error = out.error;
+      usage = out.usage;
+      turns = out.turns;
+      toolCalls = out.toolCalls;
+      const candidateSkills = new Set(candidate.skills.map((s) => s.name));
+      skillsInvoked = out.skillsInvoked.filter((s) => candidateSkills.has(s));
+      agentSec = out.durationSec;
+    }
+
+    // evaluate
+    if (status === 'completed') {
+      const tEval = Date.now();
+      diff = await collectDiff(workDir, start);
+      await writeFile(join(artifactsDir, 'diff.patch'), diff);
+      log('evaluating');
+      let refDiff: string | undefined;
+      try {
+        if (caseDef.endState.ref) {
+          const ref = await resolveCommit(project.dir, caseDef.endState.ref);
+          await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, workDir);
+          refDiff = await referenceDiff(project.dir, caseDef.initialState, ref);
+        }
+        const outcome = await runEvaluators(evalDef.evaluators, {
+          workDir,
+          scratchDir: join(trialDir, 'eval'),
+          vars: caseDef.vars,
+          task: prompt,
+          diff,
+          referenceDiff: refDiff,
+          expected: caseDef.endState.expected,
+        });
+        evaluators = outcome.evaluators;
+        score = outcome.score;
+        evalUsage = outcome.usage;
+        if (outcome.error) {
+          status = 'eval_error';
+          error = outcome.error;
+        }
+      } catch (err) {
+        status = 'eval_error';
+        error = String(err);
+      }
+      evalSec = (Date.now() - tEval) / 1000;
+    }
+  } finally {
+    if (!opts.keepWorkspace) await rm(trialDir, { recursive: true, force: true });
+  }
+
+  const full: Result = {
+    schema: 1,
+    runId,
+    eval: { id: evalDef.id, version: evalDef.version, hash: evalLoaded.hash },
+    candidate: {
+      id: candidate.def.id,
+      hash: candidate.hash,
+      harness: candidate.adapter.name,
+      harnessVersion: candidate.harnessVersion,
+      model: candidate.def.model,
+    },
+    case: { id: caseFullId(project, caseDef.id), hash: kase.hash, checked: opts.checked },
+    contributor: project.config.contributor,
+    trial: opts.trial,
+    status,
+    score,
+    passed: status === 'completed' && score >= evalDef.passThreshold,
+    evaluators,
+    usage,
+    evalUsage,
+    time: { setupSec, agentSec, evalSec, totalSec: (Date.now() - t0) / 1000 },
+    turns,
+    toolCalls,
+    skillsInvoked,
+    startedAt,
+    egress: minEgress(caseDef.egress, project.config.maxEgress),
+    ...(error ? { error: truncate(error, 2000) } : {}),
+  };
+  await writeFile(join(artifactsDir, 'result.json'), `${JSON.stringify(full, null, 2)}\n`);
+  return { result: await applyEgress(full, diff, ctx.transcriptPath), artifactsDir };
+}
+
+/** Strips everything the egress level doesn't allow to leave the machine. */
+export async function applyEgress(full: Result, diff: string, transcriptPath: string): Promise<Result> {
+  const level = full.egress;
+  const out: Result = { ...full, evaluators: full.evaluators.map((e) => ({ ...e })) };
+  if (!egressAllows(level, 'judgment')) {
+    for (const e of out.evaluators) delete e.reason;
+    if (out.error) out.error = out.status; // infra messages may contain code or paths
+  }
+  const details: Result['details'] = {};
+  if (egressAllows(level, 'diff')) details.diff = truncate(diff, 500_000);
+  if (egressAllows(level, 'transcript')) {
+    details.transcript = truncate(await readFile(transcriptPath, 'utf8').catch(() => ''), 2_000_000);
+  }
+  if (Object.keys(details).length) out.details = details;
+  return out;
+}
+
+export interface CheckOutcome {
+  passed: boolean;
+  initialScore: number | null;
+  endScore: number | null;
+  message: string;
+}
+
+/**
+ * Validates a case with the deterministic evaluators: the initial state must fail
+ * and the reference solution must pass. The LLM judge is skipped (cost, and it
+ * cannot be expected to be deterministic).
+ */
+export async function checkCase(
+  registry: Registry,
+  project: Project,
+  caseId: string,
+  log: (msg: string) => void = () => {},
+): Promise<CheckOutcome> {
+  const kase = project.cases.get(caseId);
+  if (!kase) throw new Error(`unknown case "${caseId}"`);
+  const caseDef = kase.def;
+  const evalDef = evalForCase(registry, caseDef).def;
+  renderTemplate(evalDef.prompt, caseDef.vars); // throws on missing vars
+  const commands = evalDef.evaluators.filter((e) => e.type === 'command');
+  if (caseDef.endState.hiddenFiles.length && !caseDef.endState.ref) {
+    return { passed: false, initialScore: null, endScore: null, message: 'endState.hiddenFiles requires endState.ref' };
+  }
+  const initial = await resolveCommit(project.dir, caseDef.initialState);
+  const ref = caseDef.endState.ref ? await resolveCommit(project.dir, caseDef.endState.ref) : undefined;
+  if (commands.length === 0) {
+    return { passed: true, initialScore: null, endScore: null, message: 'no deterministic evaluators: commits resolved, nothing else to check' };
+  }
+
+  const scoreAt = async (commit: string, label: string): Promise<number> => {
+    const dir = join(tmpdir(), 'evalnet', `check-${newRunId()}`);
+    try {
+      log(`${label}: preparing ${commit.slice(0, 10)}`);
+      await prepareWorkspace(project.dir, commit, dir);
+      for (const command of caseDef.setup) {
+        log(`${label}: setup: ${command}`);
+        const r = await sh(command, { cwd: dir, timeoutSec: SETUP_TIMEOUT_SEC });
+        if (r.code !== 0) throw new Error(`setup \`${command}\` failed: ${truncate(r.stderr || r.stdout, 2000)}`);
+      }
+      if (ref) await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, dir);
+      log(`${label}: evaluating`);
+      const ctx = { workDir: dir, scratchDir: join(dir, '..'), vars: caseDef.vars, task: '', diff: '' };
+      return weightedScore(await Promise.all(commands.map((c) => runCommand(c, ctx))));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  const threshold = evalDef.passThreshold;
+  const initialScore = await scoreAt(initial, 'initial state');
+  const endScore = ref ? await scoreAt(ref, 'end state') : null;
+  const problems: string[] = [];
+  if (initialScore >= threshold) problems.push(`initial state already passes (score ${initialScore.toFixed(2)})`);
+  if (endScore !== null && endScore < threshold) problems.push(`reference solution fails (score ${endScore.toFixed(2)})`);
+  return {
+    passed: problems.length === 0,
+    initialScore,
+    endScore,
+    message: problems.length ? problems.join('; ') : 'initial state fails and reference solution passes',
+  };
+}

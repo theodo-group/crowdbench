@@ -1,0 +1,142 @@
+import { z } from 'zod';
+
+const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'must be kebab-case');
+
+export const EGRESS_LEVELS = ['metrics', 'judgment', 'diff', 'transcript'] as const;
+export const Egress = z.enum(EGRESS_LEVELS);
+export type Egress = z.infer<typeof Egress>;
+
+export const CommandEvaluator = z.object({
+  type: z.literal('command'),
+  run: z.string(),
+  weight: z.number().positive().default(1),
+  timeoutSec: z.number().positive().default(600),
+});
+
+export const JudgeEvaluator = z.object({
+  type: z.literal('llm-judge'),
+  model: z.string().default('sonnet'),
+  rubric: z.string(),
+  weight: z.number().positive().default(1),
+  timeoutSec: z.number().positive().default(300),
+});
+
+export const Evaluator = z.discriminatedUnion('type', [CommandEvaluator, JudgeEvaluator]);
+export type Evaluator = z.infer<typeof Evaluator>;
+
+export const EvalDef = z.object({
+  id,
+  version: z.number().int().positive(),
+  status: z.enum(['open', 'closed']),
+  title: z.string(),
+  prompt: z.string(),
+  vars: z.array(z.string()).default([]),
+  candidates: z.array(id).min(1),
+  baseline: id.optional(),
+  trialsPerCase: z.number().int().positive().default(3),
+  limits: z
+    .object({
+      timeoutSec: z.number().positive().default(1200),
+      maxCostUsd: z.number().positive().optional(),
+    })
+    .default({}),
+  evaluators: z.array(Evaluator).min(1),
+  passThreshold: z.number().min(0).max(1).default(1),
+});
+export type EvalDef = z.infer<typeof EvalDef>;
+
+export const Candidate = z.object({
+  id,
+  harness: z.object({
+    type: z.enum(['claude-code']),
+    args: z.array(z.string()).default([]),
+  }),
+  model: z.string(),
+  // "<name>@<version>" → registry skills/<name>/<version>/
+  skills: z.array(z.string().regex(/^[a-z0-9-]+@[A-Za-z0-9._-]+$/, 'must be name@version')).default([]),
+});
+export type Candidate = z.infer<typeof Candidate>;
+
+export const CaseDef = z.object({
+  id,
+  // "<eval id>" or "<eval id>@<version>"
+  eval: z.string().regex(/^[a-z0-9-]+(@\d+)?$/),
+  initialState: z.string(),
+  setup: z.array(z.string()).default([]),
+  vars: z.record(z.string()).default({}),
+  endState: z
+    .object({
+      ref: z.string().optional(),
+      hiddenFiles: z.array(z.string()).default([]),
+      expected: z.string().optional(),
+    })
+    .default({}),
+  egress: Egress.default('metrics'),
+});
+export type CaseDef = z.infer<typeof CaseDef>;
+
+export const ProjectConfig = z.object({
+  contributor: id,
+  maxEgress: Egress.default('metrics'),
+});
+export type ProjectConfig = z.infer<typeof ProjectConfig>;
+
+export type TrialStatus =
+  | 'completed'
+  | 'timeout'
+  | 'budget_exceeded'
+  | 'harness_error'
+  | 'setup_error'
+  | 'eval_error';
+
+/** Statuses caused by infrastructure, excluded from success metrics. */
+export const INFRA_ERRORS: readonly TrialStatus[] = ['harness_error', 'setup_error', 'eval_error'];
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  costUsd: number | null;
+}
+
+export interface EvaluatorResult {
+  type: Evaluator['type'];
+  weight: number;
+  score: number;
+  reason?: string;
+  error?: string;
+}
+
+export interface Result {
+  schema: 1;
+  runId: string;
+  eval: { id: string; version: number; hash: string };
+  candidate: { id: string; hash: string; harness: string; harnessVersion: string; model: string };
+  case: { id: string; hash: string; checked: boolean };
+  contributor: string;
+  trial: number;
+  status: TrialStatus;
+  score: number;
+  passed: boolean;
+  evaluators: EvaluatorResult[];
+  usage: Usage;
+  evalUsage: Usage;
+  time: { setupSec: number; agentSec: number; evalSec: number; totalSec: number };
+  turns: number | null;
+  toolCalls: number | null;
+  /** Candidate skills the agent actually loaded during the trial. */
+  skillsInvoked: string[];
+  startedAt: string;
+  egress: Egress;
+  error?: string;
+  details?: { diff?: string; transcript?: string };
+}
+
+export function egressAllows(level: Egress, needed: Egress): boolean {
+  return EGRESS_LEVELS.indexOf(level) >= EGRESS_LEVELS.indexOf(needed);
+}
+
+export function minEgress(a: Egress, b: Egress): Egress {
+  return EGRESS_LEVELS.indexOf(a) <= EGRESS_LEVELS.indexOf(b) ? a : b;
+}
