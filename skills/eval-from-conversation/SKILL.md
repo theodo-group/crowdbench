@@ -142,7 +142,9 @@ stat, the grading plan (hidden files, test command, judge criteria), the eval
 you're reusing or creating, and the egress level (default `metrics`; say what
 it means). Adjust according to their answer, then write:
 
-- `.evalnet/config.yaml` if missing (ask for the contributor name; kebab-case)
+- `.evalnet/config.yaml` if missing. **Contributor** defaults to the project's GitHub
+  repository, `owner/repo` from `git remote get-url origin`, lowercased (e.g. `marekkalnik/MarekAI`
+  → `marekkalnik/marekai`). Ask only when there is no GitHub remote
   and `.evalnet/local/` in `.gitignore`;
 - `.evalnet/cases/<id>.yaml`;
 - the eval (and candidates) in the registry clone, if created.

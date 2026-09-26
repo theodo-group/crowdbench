@@ -114,7 +114,9 @@ endState:
 
 The case id seen by the registry is `<contributor>/<case id>` plus a **case
 hash** (hash of the case file). The commits, vars and paths never leave the
-machine.
+machine. The contributor (`.evalnet/config.yaml`) is the project's GitHub
+`owner/repo` in lower case, or any kebab-case name. Case ids never contain `/`,
+so the case is whatever follows the last slash.
 
 Rules that make a case trustworthy:
 

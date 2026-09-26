@@ -31,7 +31,7 @@ Rules enforced by the runner:
 ## Project config: `<project>/.evalnet/config.yaml`
 
 ```yaml
-contributor: acme-billing        # kebab-case; prefix of case ids in the registry (acme-billing/<case>)
+contributor: acme/billing        # lowercase GitHub owner/repo (or a kebab-case name); prefix of case ids (acme/billing/<case>)
 maxEgress: metrics               # upper bound on what any case may share
 ```
 

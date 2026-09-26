@@ -176,6 +176,8 @@
   const enc = encodeURIComponent;
   const hrefEval = (m) => `#/e/${enc(keyOf(m))}`;
   const hrefCand = (m, id) => `${hrefEval(m)}/candidate/${enc(id)}`;
+  // Case ids are <contributor>/<case>; the contributor may itself be owner/repo.
+  const caseOwner = (id) => id.slice(0, id.lastIndexOf('/'));
   const hrefCase = (m, id) => `${hrefEval(m)}/case/${enc(id)}`;
   const hrefRun = (m, runId) => `${hrefEval(m)}/run/${enc(runId)}`;
   const candLink = (m, id) => `<a href="${hrefCand(m, id)}" class="id">${esc(id)}</a>`;
@@ -233,7 +235,7 @@
     if (!summary.byCase.length) return '<p class="empty">No cases have run yet.</p>';
     const rows = summary.byCase.map((row) => {
       const lc = localCase(row.case);
-      return `<tr class="click" data-href="${hrefCase(meta, row.case)}"><td>${caseLink(meta, row.case)}<small>${lc ? 'from this project' : `from ${esc(row.case.split('/')[0])}`}</small></td>
+      return `<tr class="click" data-href="${hrefCase(meta, row.case)}"><td>${caseLink(meta, row.case)}<small>${lc ? 'from this project' : `from ${esc(caseOwner(row.case))}`}</small></td>
         ${names.map((n) => {
           const v = row.candidates[n];
           return `<td>${v.valid ? `<span class="${v.passes === v.valid ? 'pass' : v.passes === 0 ? 'fail' : ''}">${v.passes} of ${v.valid}</span><small>avg score ${v.meanScore.toFixed(2)}</small>` : '<span class="muted">not run</span>'}</td>`;
@@ -408,13 +410,13 @@
             : '<span class="warn">Not run yet</span>'}<br><span class="muted">Confirms the starting commit fails the tests and the reference solution passes them.</span></dd>
         </dl></div>`;
     } else {
-      definition = `<h2>Setup</h2><div class="panel">This case belongs to <strong>${esc(caseId.split('/')[0])}</strong>. Its code, commits and settings stay in their repository: only its name and a fingerprint (<code>${esc(runs[0]?.case.hash ?? '?')}</code>) are shared.</div>`;
+      definition = `<h2>Setup</h2><div class="panel">This case belongs to <strong>${esc(caseOwner(caseId))}</strong>. Its code, commits and settings stay in their repository: only its name and a fingerprint (<code>${esc(runs[0]?.case.hash ?? '?')}</code>) are shared.</div>`;
     }
 
     return `
       <div class="crumbs"><a href="${hrefEval(meta)}">${esc(meta.title)}</a> / case</div>
       <h1 class="id" style="font-size:22px">${esc(caseId)}</h1>
-      <p class="muted">Contributed by ${esc(caseId.split('/')[0])}.</p>
+      <p class="muted">Contributed by ${esc(caseOwner(caseId))}.</p>
       <h2>How each candidate did</h2>
       ${candRows ? `<div class="scroll"><table><thead><tr><th>Candidate</th><th>Passed</th><th>Avg score</th><th>Cost per run</th><th>Median time</th></tr></thead><tbody>${candRows}</tbody></table></div>` : '<p class="empty">No runs yet.</p>'}
       ${definition}

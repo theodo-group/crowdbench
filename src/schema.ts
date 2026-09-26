@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'must be kebab-case');
+/** A kebab-case name or a lowercase GitHub `owner/repo`; prefixes case ids as `<contributor>/<case>`. */
+const contributor = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]*(\/[a-z0-9._-]+)?$/, 'must be kebab-case or a lowercase owner/repo');
 
 export const EGRESS_LEVELS = ['metrics', 'judgment', 'diff', 'transcript'] as const;
 export const Egress = z.enum(EGRESS_LEVELS);
@@ -76,7 +80,7 @@ export const CaseDef = z.object({
 export type CaseDef = z.infer<typeof CaseDef>;
 
 export const ProjectConfig = z.object({
-  contributor: id,
+  contributor,
   maxEgress: Egress.default('metrics'),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
