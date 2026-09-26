@@ -4,3 +4,4 @@ dist/
 examples/registry/results/*
 !examples/registry/results/.gitkeep
 .demo/
+__pycache__/

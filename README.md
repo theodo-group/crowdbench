@@ -19,7 +19,7 @@ Requires Docker (Colima on macOS). Trials run inside the `eval-net` image, which
 ```bash
 docker build --target runtime -t eval-net:latest .
 ln -s "$PWD/bin/evalnet" ~/.local/bin/evalnet     # or add bin/ to PATH
-export EVALNET_REGISTRY=~/path/to/evalnet-registry  # a clone of the registry repo
+export EVALNET_REGISTRY=~/path/to/eval-net-registry  # a clone of the registry repo
 export ANTHROPIC_API_KEY=...                        # the project's key (or CLAUDE_CODE_OAUTH_TOKEN)
 ```
 
@@ -44,6 +44,23 @@ Iterate on a skill locally without publishing:
 ```bash
 evalnet run --case my-case --candidate my-candidate --trials 3
 ```
+
+## Skill: turn a conversation into an eval
+
+[`skills/eval-from-conversation`](skills/eval-from-conversation/SKILL.md) is a
+Claude Code skill that turns a finished conversation (the current one or a past
+session) into an eval-net case: it reconstructs a self-contained task from the
+user's messages and corrections, pins the start and reference commits, sets up
+hidden tests and judge criteria, and validates with `evalnet check`.
+
+Install it for yourself, or share it with a project's team (run from the eval-net repo root):
+
+```bash
+ln -s "$PWD/skills/eval-from-conversation" ~/.claude/skills/eval-from-conversation   # all your projects
+cp -R skills/eval-from-conversation my-project/.claude/skills/                        # committed with a project
+```
+
+Then, at the end of a session: *"make an eval from this conversation"*.
 
 ## Try the demo
 

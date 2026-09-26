@@ -29,4 +29,5 @@ docker build --target runtime -t eval-net:latest .     # image used by bin/evaln
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,
   so it must stay dependency-free (type-only imports).
+- `skills/eval-from-conversation/` — shareable Claude Code skill; keep `references/eval-net-formats.md` in sync with `src/schema.ts`.
 - Tests use a fake harness (`test/runner.test.ts`); they never call a model.

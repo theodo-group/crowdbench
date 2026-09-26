@@ -323,7 +323,7 @@ eval-net/                    # this repo: the tool
   examples/registry/         # example registry
   examples/project/          # example project with a case
 
-evalnet-registry/            # separate GitHub repo: the data
+eval-net-registry/           # separate GitHub repo: the data
   evals/  candidates/  skills/  results/
 ```
 
