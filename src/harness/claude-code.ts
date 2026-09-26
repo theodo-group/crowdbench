@@ -110,7 +110,9 @@ export function mapStatus(result: ResultEvent | undefined, timedOut: boolean): A
   if (!result) return 'harness_error';
   if (result.subtype.includes('budget')) return 'budget_exceeded';
   // error_max_turns and similar are the agent's failure, not the harness's: evaluate what it produced.
-  if (result.subtype === 'success' || result.subtype.startsWith('error_max')) return 'completed';
+  if (result.subtype.startsWith('error_max')) return 'completed';
+  // An API failure (e.g. not logged in) still reports subtype "success", flagged only by is_error.
+  if (result.subtype === 'success') return result.is_error ? 'harness_error' : 'completed';
   return 'harness_error';
 }
 

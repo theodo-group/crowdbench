@@ -49,5 +49,7 @@ describe('mapStatus', () => {
     expect(mapStatus(r('error_during_execution'), false)).toBe('harness_error');
     expect(mapStatus(undefined, false)).toBe('harness_error');
     expect(mapStatus(r('success'), true)).toBe('timeout');
+    expect(mapStatus({ ...r('success'), is_error: true }, false)).toBe('harness_error');
+    expect(mapStatus({ ...r('error_max_turns'), is_error: true }, false)).toBe('completed');
   });
 });

@@ -57,6 +57,12 @@ const registryDir = resolve(opts.registry ?? process.env.EVALNET_REGISTRY_DIR ??
 const projectDir = resolve(opts.project ?? process.cwd());
 const hasProject = () => existsSync(join(projectDir, '.evalnet', 'config.yaml'));
 
+/** Trials start from an empty HOME, so the harness can only authenticate from the environment. */
+function requireAuth() {
+  if (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) return;
+  throw new Error('no credentials: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in your shell');
+}
+
 const fmt = {
   pct: (x: number | null) => (x === null ? '–' : `${(x * 100).toFixed(0)}%`),
   usd: (x: number | null) => (x === null ? '–' : `$${x.toFixed(x < 1 ? 3 : 2)}`),
@@ -157,6 +163,7 @@ async function cmdCheck() {
     const kase = project.cases.get(caseId);
     if (!kase) throw new Error(`unknown case "${caseId}"`);
     const evalLoaded = evalForCase(registry, kase.def);
+    if (evalLoaded.def.evaluators.some((e) => e.type === 'llm-judge')) requireAuth();
     const outcome = await checkCase(registry, project, caseId, log);
     await writeCheck(project, caseId, {
       caseHash: kase.hash,
@@ -228,6 +235,7 @@ async function cmdContribute() {
   console.log(`${evalId}@${d.version}: ${plan.length} trial(s) to run`);
   for (const p of plan) console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
   if (opts['dry-run'] || plan.length === 0) return;
+  requireAuth();
 
   const done: Result[] = [];
   for (const [i, p] of plan.entries()) {
@@ -244,6 +252,7 @@ async function cmdContribute() {
 
 async function cmdRun() {
   if (!opts.case || !opts.candidate?.length) throw new Error('usage: evalnet run --case ID --candidate ID');
+  requireAuth();
   const registry = await loadRegistry(registryDir);
   const project = await loadProject(projectDir);
   const kase = project.cases.get(opts.case);
