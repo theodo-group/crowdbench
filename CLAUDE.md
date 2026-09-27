@@ -33,5 +33,6 @@ docker build --target runtime -t eval-net:latest .     # image used by --sandbox
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,
   so it must stay dependency-free (type-only imports).
-- `skills/eval-from-conversation/` — shareable Claude Code skill; keep `references/eval-net-formats.md` in sync with `src/schema.ts`.
+- `skills/` — shareable Claude Code skills: `eval-net-from-conversation` (case from a session), `eval-net-case-for-skill` (case for a
+  registry skill, if the project is relevant). Keep their identical `references/eval-net-formats.md` in sync with `src/schema.ts` (a test compares the copies).
 - Tests use a fake harness (`test/runner.test.ts`); they never call a model.

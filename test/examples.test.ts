@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadRegistry, resolveSkill } from '../src/registry.js';
@@ -9,4 +10,9 @@ it('the example registry is valid', async () => {
   for (const { def } of registry.candidates.values()) {
     for (const s of def.skills) await resolveSkill(registry.dir, s);
   }
+});
+
+it('the shareable skills carry the same formats reference', async () => {
+  const read = (skill: string) => readFile(join(ROOT, 'skills', skill, 'references/eval-net-formats.md'), 'utf8');
+  expect(await read('eval-net-case-for-skill')).toBe(await read('eval-net-from-conversation'));
 });

@@ -67,7 +67,7 @@ evalnet run --case my-case --candidate my-candidate --trials 3 --sandbox os
 
 ## Skill: turn a conversation into an eval
 
-[`skills/eval-from-conversation`](skills/eval-from-conversation/SKILL.md) is a
+[`skills/eval-net-from-conversation`](skills/eval-net-from-conversation/SKILL.md) is a
 Claude Code skill that turns a finished conversation (the current one or a past
 session) into an eval-net case: it reconstructs a self-contained task from the
 user's messages and corrections, pins the start and reference commits, sets up
@@ -76,11 +76,20 @@ hidden tests and judge criteria, and validates with `evalnet check`.
 Install it for yourself, or share it with a project's team (run from the eval-net repo root):
 
 ```bash
-ln -s "$PWD/skills/eval-from-conversation" ~/.claude/skills/eval-from-conversation   # all your projects
-cp -R skills/eval-from-conversation my-project/.claude/skills/                        # committed with a project
+ln -s "$PWD/skills/eval-net-from-conversation" ~/.claude/skills/eval-net-from-conversation   # all your projects
+cp -R skills/eval-net-from-conversation my-project/.claude/skills/                        # committed with a project
 ```
 
 Then, at the end of a session: *"make an eval from this conversation"*.
+
+## Skill: build a case for a registry skill
+
+[`skills/eval-net-case-for-skill`](skills/eval-net-case-for-skill/SKILL.md) goes the other way: it
+takes a skill from the registry, finds the open eval that compares it, judges
+whether the current project has real work where the skill could make a
+difference (in its history, or a task it needs), and only then builds the
+case and validates it with `evalnet check`. Install it like the one above, then:
+*"is this project relevant for the laya skill on eval-net?"*.
 
 ## Try the demo
 
