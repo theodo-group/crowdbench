@@ -153,18 +153,52 @@ iterating on a skill before proposing it.
 
 ### Sandbox
 
-Every trial runs in a container (the **evalnet image**: Node, git, the
-harness CLI) with:
+eval-net is a plain Node CLI (Node ≥ 22, git, the harness CLI): no container
+is required. What runs during a trial is not all trusted the same way:
 
-- the project repo mounted **read-only** (only `git archive` reads from it),
-- the registry mounted read-write (results are written there),
-- a fresh workspace and a fresh `HOME` per trial, so user-level skills,
-  settings, memory and MCP servers of the contributor never leak into a trial,
-- auth from the project's own key (`ANTHROPIC_API_KEY`) — **each project pays
-  for its own runs**, including the judge.
+| Process | Written by | Confined |
+|---|---|---|
+| `git archive`, diff, hidden files, result filtering | eval-net | no |
+| `case.setup` | the contributor (their own case file) | no |
+| the agent (`bypassPermissions`) | a model, steered by registry skills | **yes** |
+| `command` evaluators | the eval author (registry) | **yes**, and without credentials in their env |
+| `llm-judge` | a model with no tools | **yes** |
 
-Projects whose tests need other toolchains extend the image
-(`FROM evalnet` + their runtime) and point `EVALNET_IMAGE` at it.
+How confined processes are sandboxed is a **conscious choice per command**:
+`check`, `run` and `contribute` take `--sandbox os|docker|none` and ask for it
+when the flag is missing (and refuse to run without a terminal to ask on).
+There is no default and no environment variable.
+
+- **`os`**: OS-level sandbox via
+  [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime)
+  (Seatbelt on macOS, bubblewrap on Linux; the same mechanism as Claude Code's
+  own sandbox). Each confined process:
+  - reads and writes only its trial dir (workspace, fresh `HOME`, `TMPDIR`);
+  - cannot read the contributor's `$HOME`, the project (reference solutions,
+    hidden files) or the registry, except toolchains: node's prefix, the
+    harness binary, `PATH` entries under `$HOME`, and the project config's
+    `sandbox.allowRead`;
+  - reaches only `api.anthropic.com` plus the project config's
+    `sandbox.allowedDomains` (e.g. a package registry).
+
+  Needs ripgrep (macOS), or bubblewrap + socat + ripgrep with unprivileged user
+  namespaces (Linux). The CLI probes the sandbox before running anything.
+  Still a research preview upstream (0.0.x, pinned).
+- **`docker`**: the whole CLI invocation re-runs in the eval-net image,
+  which is then the boundary: project mounted read-only (except
+  `.evalnet/local/`), registry read-write, auth from the environment. On
+  macOS with Colima, the project and registry must be under `$HOME`. Projects
+  whose tests need other toolchains extend the image (`FROM eval-net` + their
+  runtime) and set `EVALNET_IMAGE`.
+- **`none`**: confined processes run as the contributor, with their files and
+  network. For your own evals on your own repo.
+
+In every mode, each trial gets a fresh workspace and a fresh `HOME`, so
+user-level skills, settings, memory and MCP servers of the contributor never
+leak into a trial. Auth comes from the project's own key (`ANTHROPIC_API_KEY`,
+or `CLAUDE_CODE_OAUTH_TOKEN`): **each project pays for its own runs**, including
+the judge. Results record the mode (`sandbox`), so the dashboard can tell
+comparable environments apart.
 
 ### Trial lifecycle
 
@@ -194,7 +228,7 @@ interface HarnessAdapter {
   --model <m> --permission-mode bypassPermissions --max-budget-usd <b>
   --setting-sources project,local`. Skills are copied to
   `<work>/.claude/skills/<name>/`. Usage, cost, turns and duration are read
-  from the final `result` event. The container is the permission boundary.
+  from the final `result` event. The sandbox (above) is the permission boundary.
 - Later: codex, cursor-agent, aider, custom Agent SDK agents.
 
 Later, for harnesses that don't report usage (or to cross-check those that do),
@@ -239,6 +273,7 @@ concurrent contributors never produce merge conflicts.
   "evalUsage": { "costUsd": 0.08, "…": "…" },
   "time": { "setupSec": 21, "agentSec": 280, "evalSec": 25, "totalSec": 330 },
   "turns": 34,
+  "sandbox": "os",                 // os | docker | none (absent in older results)
   "startedAt": "2026-09-27T10:12:03Z",
   "egress": "metrics",
   "details": { }                  // only with egress ≥ judgment: judge reasoning, diff, transcript
@@ -319,9 +354,11 @@ eval-net/                    # this repo: the tool
     harness/claude-code.ts   # adapter
     evaluators/              # command, llm-judge
     runner.ts                # trial lifecycle
+    sandbox.ts               # --sandbox os|docker|none: confinement of agent and evaluators
+    docker.ts                # --sandbox docker: re-runs the CLI in the eval-net image
     stats.ts                 # aggregation (shared with dashboard)
   dashboard/index.html       # static client-side dashboard
-  bin/evalnet                # host wrapper: runs the CLI in the evalnet container
+  bin/evalnet                # host entry point: runs dist/cli.js with the host's Node
   examples/registry/         # example registry
   examples/project/          # example project with a case
 
@@ -337,7 +374,8 @@ eval-net-registry/           # separate GitHub repo: the data
 4. `command` and `llm-judge` evaluators.
 5. `list`, `check`, `run`, `contribute` writing results into the registry clone.
 6. `serve` + client-side dashboard with the metrics above.
-7. Containerized runtime (Node base image + git + Claude Code), `bin/evalnet` wrapper.
+7. Native CLI with a per-command sandbox choice (`os` via sandbox-runtime, `docker`, `none`);
+   the eval-net image (Node + git + Claude Code) backs `--sandbox docker`.
 
 Out of MVP: metering proxy, other harnesses, `publish` via API, signatures,
 Cloud Run / Pages deployment, CI runner.

@@ -33,6 +33,9 @@ Rules enforced by the runner:
 ```yaml
 contributor: acme/billing        # lowercase GitHub owner/repo (or a kebab-case name); prefix of case ids (acme/billing/<case>)
 maxEgress: metrics               # upper bound on what any case may share
+sandbox:                         # optional, widens --sandbox os
+  allowedDomains: []             # beyond api.anthropic.com, e.g. registry.npmjs.org
+  allowRead: []                  # toolchains under $HOME, e.g. ~/.cargo
 ```
 
 `.evalnet/local/` (runs, checks) must be gitignored.
@@ -76,16 +79,19 @@ model: sonnet
 skills: [my-skill@v2]            # → <registry>/skills/my-skill/v2/SKILL.md
 ```
 
-## CLI (host wrapper `bin/evalnet`, runs in the eval-net container)
+## CLI (`bin/evalnet`, host-native Node CLI)
 
 ```bash
-export EVALNET_REGISTRY=~/path/to/registry-clone   # must be under $HOME (Colima mounts)
+export EVALNET_REGISTRY=~/path/to/registry-clone
 evalnet validate                  # registry + project config + case/eval bindings
-evalnet check <case>              # self-check; required before contributing
-evalnet run --case <case> --candidate <id> [--trials N]   # local only, costs money
+evalnet check <case> --sandbox <mode>     # self-check; required before contributing
+evalnet run --case <case> --candidate <id> [--trials N] --sandbox <mode>   # local only, costs money
 evalnet list                      # coverage of open evals
 ```
 
-The container ships Node 22 + git only. Projects needing other toolchains for
-`setup`/tests must build an image `FROM eval-net:latest` with them and set
-`EVALNET_IMAGE`.
+`--sandbox os|docker|none` is the user's choice: never pick it for them. Without
+the flag the CLI asks, and fails when there is no terminal (e.g. run by an
+agent), so ask the user which mode to pass. With `os`, `setup` runs unconfined
+but command evaluators only see the trial dir and toolchains, and reach only
+the API plus `sandbox.allowedDomains`. With `docker`, the image ships Node 22 +
+git only: other toolchains need an image `FROM eval-net:latest` and `EVALNET_IMAGE`.

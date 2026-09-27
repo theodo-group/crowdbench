@@ -14,13 +14,33 @@ Full design: [docs/design.md](docs/design.md).
 
 ## Install (local)
 
-Requires Docker (Colima on macOS). Trials run inside the `eval-net` image, which is the sandbox.
+Requires Node ≥ 22, git and Claude Code (`claude`) on the host.
 
 ```bash
-docker build --target runtime -t eval-net:latest .
+npm ci && npm run build
 ln -s "$PWD/bin/evalnet" ~/.local/bin/evalnet     # or add bin/ to PATH
 export EVALNET_REGISTRY=~/path/to/eval-net-registry  # a clone of the registry repo
 export ANTHROPIC_API_KEY=...                        # the project's key (or CLAUDE_CODE_OAUTH_TOKEN)
+```
+
+### Sandbox
+
+Trials run an agent with all permissions, and commands written by eval authors.
+`check`, `run` and `contribute` make you choose how they are confined, every
+time: pass `--sandbox os|docker|none`, or answer the prompt.
+
+| Mode | Needs | Confinement |
+|---|---|---|
+| `os` | macOS: `brew install ripgrep`; Linux: `bubblewrap socat ripgrep` | OS sandbox ([sandbox-runtime](https://github.com/anthropics/sandbox-runtime)): only the trial dir is readable/writable, your home is hidden, network limited to the Anthropic API |
+| `docker` | Docker (Colima on macOS) and `docker build --target runtime -t eval-net:latest .` | the whole command runs in the eval-net container |
+| `none` | nothing | none: the agent and the eval's commands run as you |
+
+With `os`, widen access for your project's toolchain in `.evalnet/config.yaml`:
+
+```yaml
+sandbox:
+  allowedDomains: [registry.npmjs.org]   # beyond api.anthropic.com
+  allowRead: [~/.cargo, ~/.rustup]       # toolchains under $HOME
 ```
 
 ## Contribute from a project
@@ -33,8 +53,8 @@ $EDITOR .evalnet/cases/my-case.yaml                      # see docs/design.md#ca
 echo ".evalnet/local/" >> .gitignore
 
 evalnet list                         # open evals, my cases, trials still missing
-evalnet check my-case                # initial state must fail, reference must pass
-evalnet contribute <eval-id>         # run missing trials, write results to the registry clone
+evalnet check my-case --sandbox os  # initial state must fail, reference must pass
+evalnet contribute <eval-id>         # run missing trials (asks how to sandbox them)
 evalnet serve                        # dashboard on http://127.0.0.1:4700
 cd $EVALNET_REGISTRY && git add results && git commit -m "results: my-project" && git push
 ```
@@ -42,7 +62,7 @@ cd $EVALNET_REGISTRY && git add results && git commit -m "results: my-project" &
 Iterate on a skill locally without publishing:
 
 ```bash
-evalnet run --case my-case --candidate my-candidate --trials 3
+evalnet run --case my-case --candidate my-candidate --trials 3 --sandbox os
 ```
 
 ## Skill: turn a conversation into an eval
@@ -70,4 +90,4 @@ examples/demo-project/create.sh "$PWD/.demo/demo-project" demo
 cd .demo/demo-project && EVALNET_REGISTRY=../registry ../../bin/evalnet list
 ```
 
-The demo directory must be under `$HOME`: Colima only mounts the home directory.
+With `--sandbox docker` on macOS, the project and registry must be under `$HOME`: Colima only mounts the home directory.

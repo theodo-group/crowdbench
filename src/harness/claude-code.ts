@@ -2,12 +2,13 @@ import { createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ResolvedSkill } from '../registry.js';
+import type { Exec } from '../sandbox.js';
 import type { Usage } from '../schema.js';
 import { exec } from '../util.js';
 import { copyDir, excludeFromDiff } from '../workspace.js';
 import { type AgentInput, type AgentOutput, emptyUsage, type HarnessAdapter, type TrialContext } from './types.js';
 
-const CLAUDE_BIN = process.env.EVALNET_CLAUDE_BIN ?? 'claude';
+export const CLAUDE_BIN = process.env.EVALNET_CLAUDE_BIN ?? 'claude';
 
 interface ApiUsage {
   input_tokens?: number;
@@ -152,7 +153,7 @@ export const claudeCode: HarnessAdapter = {
     const transcript = createWriteStream(ctx.transcriptPath);
     const parser = new StreamParser();
     try {
-      const r = await exec(CLAUDE_BIN, args, {
+      const r = await ctx.exec(CLAUDE_BIN, args, {
         cwd: ctx.workDir,
         env: isolatedEnv(ctx.homeDir),
         timeoutSec: input.timeoutSec,
@@ -202,6 +203,7 @@ export async function claudePrint(opts: {
   cwd: string;
   homeDir: string;
   timeoutSec: number;
+  exec: Exec;
 }): Promise<PrintResult> {
   await mkdir(opts.homeDir, { recursive: true });
   const args = [
@@ -216,7 +218,7 @@ export async function claudePrint(opts: {
     ...(opts.jsonSchema ? ['--json-schema', JSON.stringify(opts.jsonSchema)] : []),
   ];
   // Prompt goes through stdin: diffs can exceed argv limits.
-  const r = await exec(CLAUDE_BIN, args, {
+  const r = await opts.exec(CLAUDE_BIN, args, {
     cwd: opts.cwd,
     env: isolatedEnv(opts.homeDir),
     timeoutSec: opts.timeoutSec,

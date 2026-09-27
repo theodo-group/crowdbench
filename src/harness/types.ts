@@ -1,4 +1,5 @@
 import type { ResolvedSkill } from '../registry.js';
+import type { Exec } from '../sandbox.js';
 import type { Candidate, Usage } from '../schema.js';
 
 export interface TrialContext {
@@ -6,6 +7,8 @@ export interface TrialContext {
   /** Fresh HOME for this trial: no user-level settings, skills or memory leak in. */
   homeDir: string;
   transcriptPath: string;
+  /** Runs the agent, confined by the sandbox to this trial's directories. */
+  exec: Exec;
 }
 
 export interface AgentInput {

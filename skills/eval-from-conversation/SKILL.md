@@ -153,20 +153,26 @@ it means). Adjust according to their answer, then write:
 
 ```bash
 evalnet validate            # schemas, eval/candidate references, case vars
-evalnet check <case-id>     # initial state must fail, reference must pass
+evalnet check <case-id> --sandbox <mode>   # initial state must fail, reference must pass
 ```
 
-If `check` says the case is unknown right after you wrote it, re-run it: the
-container's view of the project mount can lag a few seconds behind.
+`check` and `run` execute commands from the case and the eval, so they need
+`--sandbox os|docker|none`. That is the user's call: ask which mode, never
+choose it yourself. Without the flag the CLI prompts, which fails with no terminal.
+
+With `--sandbox docker`, if `check` says the case is unknown right after you
+wrote it, re-run it: the container's view of the project mount can lag a few
+seconds behind.
 
 If `check` fails:
 - *initial state already passes*: the tests don't cover the change. Tighten them.
 - *reference fails*: wrong `ref`, missing `setup` (dependencies), a test command
-  that runs more than the hidden tests, or a toolchain missing from the
-  eval-net image (see the formats reference).
+  that runs more than the hidden tests, or a toolchain the sandbox can't reach
+  (`sandbox.allowRead`/`allowedDomains` for `os`, the image for `docker`; see
+  the formats reference).
 
 Offer, don't impose, one real trial to confirm the task is solvable and
-not trivial: `evalnet run --case <id> --candidate <baseline>` (it calls the
+not trivial: `evalnet run --case <id> --candidate <baseline> --sandbox <mode>` (it calls the
 model and costs money). A task every candidate aces or fails tells nothing.
 Several runs per candidate are needed before comparing.
 

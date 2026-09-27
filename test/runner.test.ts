@@ -5,6 +5,8 @@ import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
 import { loadProject } from '../src/project.js';
 import { loadRegistry } from '../src/registry.js';
 import { checkCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
+import type { Sandbox } from '../src/sandbox.js';
+import { exec } from '../src/util.js';
 import { demoProject, testRegistry } from './helpers.js';
 
 const SOLUTION = `
@@ -51,11 +53,40 @@ describe('runTrial', () => {
     expect(result.status).toBe('completed');
     expect(result.passed).toBe(true);
     expect(result.score).toBe(1);
+    expect(result.sandbox).toBe('none');
     expect(result.case.id).toBe('acme/slugify');
     expect(result.usage.costUsd).toBe(0.01);
     expect(result.skillsInvoked).toEqual(['js-conventions']); // only the candidate's own skills
     expect(result.details).toBeUndefined(); // egress judgment: no diff leaves
     expect(await readFile(join(artifactsDir, 'diff.patch'), 'utf8')).toContain('slugify');
+  });
+
+  it('confines the agent and the evaluators to the trial dir, without credentials for eval commands', async () => {
+    const { registry, project } = await setup();
+    const confinedTo: string[][] = [];
+    const commands: { cmd: string; hasKey: boolean }[] = [];
+    const sandbox: Sandbox = {
+      mode: 'os',
+      confine(dirs) {
+        confinedTo.push(dirs);
+        return (cmd, args, opts) => {
+          commands.push({ cmd, hasKey: 'ANTHROPIC_API_KEY' in (opts?.env ?? process.env) });
+          return exec(cmd, args, opts);
+        };
+      },
+      close: async () => {},
+    };
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    try {
+      const candidate = await resolveCandidate(registry, 'cc-haiku-js-v2', { 'claude-code': fakeAdapter('solve') });
+      const { result } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true, sandbox });
+      expect(result.sandbox).toBe('os');
+      expect(result.passed).toBe(true);
+      expect(confinedTo).toHaveLength(1);
+      expect(commands).toEqual([{ cmd: 'bash', hasKey: false }]); // the command evaluator
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY;
+    }
   });
 
   it('fails an unsolved task and strips reasons at metrics egress', async () => {

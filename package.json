@@ -4,15 +4,20 @@
   "description": "Distributed, voluntary evals of skills, agents, harnesses and models",
   "type": "module",
   "private": true,
-  "bin": { "evalnet": "dist/cli.js" },
+  "bin": {
+    "evalnet": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "evalnet": "tsx src/cli.ts"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.77",
     "yaml": "2.6.1",
     "zod": "3.24.1"
   },

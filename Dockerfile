@@ -1,4 +1,4 @@
-# Base: Node + git + Claude Code. Trials run inside this image: it is the sandbox.
+# Base: Node + git + Claude Code. With --sandbox docker, trials run inside this image: it is the sandbox.
 FROM node:22.14.0-bookworm-slim AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \
@@ -7,7 +7,7 @@ RUN apt-get update \
 ARG CLAUDE_CODE_VERSION=2.1.283
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
 # Claude Code refuses bypassPermissions as root outside a declared sandbox; we run as node anyway.
-ENV IS_SANDBOX=1 DISABLE_AUTOUPDATER=1 EVALNET_REGISTRY_DIR=/registry
+ENV IS_SANDBOX=1 DISABLE_AUTOUPDATER=1 EVALNET_REGISTRY_DIR=/registry EVALNET_IN_CONTAINER=1
 WORKDIR /app
 
 # Dev: source is bind-mounted, deps live in the image.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SandboxMode } from './sandbox.js';
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'must be kebab-case');
 /** A kebab-case name or a lowercase GitHub `owner/repo`; prefixes case ids as `<contributor>/<case>`. */
@@ -82,6 +83,15 @@ export type CaseDef = z.infer<typeof CaseDef>;
 export const ProjectConfig = z.object({
   contributor,
   maxEgress: Egress.default('metrics'),
+  /** Widens `--sandbox os` for what this project's tests need. */
+  sandbox: z
+    .object({
+      // Beyond the Anthropic API, e.g. registry.npmjs.org, pypi.org.
+      allowedDomains: z.array(z.string()).default([]),
+      // Toolchains under $HOME the agent and the evaluators must read, e.g. ~/.cargo, ~/.pyenv.
+      allowRead: z.array(z.string()).default([]),
+    })
+    .default({}),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -131,6 +141,8 @@ export interface Result {
   toolCalls: number | null;
   /** Candidate skills the agent actually loaded during the trial. */
   skillsInvoked: string[];
+  /** How the agent and the evaluators were confined (absent in results from before sandbox modes). */
+  sandbox?: SandboxMode;
   startedAt: string;
   egress: Egress;
   error?: string;

@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { accessSync, constants } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { delimiter, join, relative } from 'node:path';
 
 export interface ExecResult {
   code: number | null;
@@ -73,6 +74,20 @@ export function exec(cmd: string, args: string[], opts: ExecOptions = {}): Promi
     });
     child.stdin.end(opts.input ?? '');
   });
+}
+
+/** Absolute path of an executable found on PATH, if any. */
+export function findOnPath(bin: string): string | undefined {
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(dir, bin);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      /* not here */
+    }
+  }
+  return undefined;
 }
 
 /** Runs a shell command line. */

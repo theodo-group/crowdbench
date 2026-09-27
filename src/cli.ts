@@ -2,6 +2,8 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { IN_CONTAINER, runInDocker } from './docker.js';
+import { CLAUDE_BIN } from './harness/claude-code.js';
 import { isChecked, loadProject, type Project, writeCheck } from './project.js';
 import { loadRegistry, loadResults, type Registry, writeRegistryResult } from './registry.js';
 import {
@@ -13,6 +15,7 @@ import {
   resolveCandidate,
   runTrial,
 } from './runner.js';
+import { chooseSandbox, createOsSandbox, type Sandbox, toolchainPaths, unconfined } from './sandbox.js';
 import type { Result } from './schema.js';
 import { serve } from './server.js';
 import { candidateStats } from './stats.js';
@@ -27,11 +30,16 @@ Usage:
                                                run the missing trials, write results to the registry
   evalnet run --case ID --candidate ID [--trials N] [--keep]
                                                ad-hoc trials; results stay local (.evalnet/local/runs)
-  evalnet serve [--port 4700] [--host 0.0.0.0] dashboard over the registry (+ local runs)
+  evalnet serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
 
 Options:
-  --registry DIR   registry clone (default: $EVALNET_REGISTRY_DIR or /registry)
-  --project DIR    project with .evalnet/ (default: current directory)
+  --registry DIR       registry clone (default: $EVALNET_REGISTRY)
+  --project DIR        project with .evalnet/ (default: current directory)
+  --sandbox MODE       how check, run and contribute confine the agent and the eval's commands;
+                       asked every time if not given:
+                         os      OS sandbox (Seatbelt / bubblewrap): API-only network, home unreadable
+                         docker  the eval-net container (needs Docker and the eval-net image)
+                         none    no sandbox: they run as you
 `;
 
 const { values: opts, positionals } = parseArgs({
@@ -49,11 +57,12 @@ const { values: opts, positionals } = parseArgs({
     keep: { type: 'boolean' },
     port: { type: 'string' },
     host: { type: 'string' },
+    sandbox: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
 
-const registryDir = resolve(opts.registry ?? process.env.EVALNET_REGISTRY_DIR ?? '/registry');
+const registryDir = resolve(opts.registry ?? process.env.EVALNET_REGISTRY ?? process.env.EVALNET_REGISTRY_DIR ?? '/registry');
 const projectDir = resolve(opts.project ?? process.cwd());
 const hasProject = () => existsSync(join(projectDir, '.evalnet', 'config.yaml'));
 
@@ -61,6 +70,26 @@ const hasProject = () => existsSync(join(projectDir, '.evalnet', 'config.yaml'))
 function requireAuth() {
   if (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) return;
   throw new Error('no credentials: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in your shell');
+}
+
+/**
+ * Asks for (or reads) the sandbox mode. `docker` outside the container re-runs this
+ * whole invocation in it and returns undefined: the caller must stop.
+ */
+async function openSandbox(project: Project | undefined): Promise<Sandbox | undefined> {
+  const mode = await chooseSandbox(opts.sandbox);
+  if (mode === 'docker') {
+    if (IN_CONTAINER) return unconfined('docker');
+    process.exitCode = await runInDocker({ projectDir, registryDir, argv: process.argv.slice(2) });
+    return undefined;
+  }
+  if (mode === 'none') return unconfined('none');
+  if (IN_CONTAINER) throw new Error('--sandbox os does not run inside the container: use --sandbox docker');
+  return createOsSandbox({
+    privateDirs: [projectDir, registryDir],
+    allowedDomains: project?.config.sandbox.allowedDomains ?? [],
+    readPaths: [...(await toolchainPaths([CLAUDE_BIN])), ...(project?.config.sandbox.allowRead ?? [])],
+  });
 }
 
 const fmt = {
@@ -157,6 +186,16 @@ async function cmdCheck() {
   const project = await loadProject(projectDir);
   const ids = opts.all ? [...project.cases.keys()] : positionals.slice(1);
   if (ids.length === 0) throw new Error('usage: evalnet check <case>... | --all');
+  const sandbox = await openSandbox(project);
+  if (!sandbox) return;
+  try {
+    await checkCases(registry, project, ids, sandbox);
+  } finally {
+    await sandbox.close();
+  }
+}
+
+async function checkCases(registry: Registry, project: Project, ids: string[], sandbox: Sandbox) {
   let failed = 0;
   for (const caseId of ids) {
     console.log(`checking ${caseId}`);
@@ -164,7 +203,7 @@ async function cmdCheck() {
     if (!kase) throw new Error(`unknown case "${caseId}"`);
     const evalLoaded = evalForCase(registry, kase.def);
     if (evalLoaded.def.evaluators.some((e) => e.type === 'llm-judge')) requireAuth();
-    const outcome = await checkCase(registry, project, caseId, log);
+    const outcome = await checkCase(registry, project, caseId, log, sandbox);
     await writeCheck(project, caseId, {
       caseHash: kase.hash,
       evalId: evalLoaded.def.id,
@@ -236,15 +275,21 @@ async function cmdContribute() {
   for (const p of plan) console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
   if (opts['dry-run'] || plan.length === 0) return;
   requireAuth();
+  const sandbox = await openSandbox(project);
+  if (!sandbox) return;
 
   const done: Result[] = [];
-  for (const [i, p] of plan.entries()) {
-    console.log(`\n[${i + 1}/${plan.length}] ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
-    const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, log });
-    const path = await writeRegistryResult(registryDir, result);
-    printTrial(result, artifactsDir);
-    console.log(`    result: ${path}`);
-    done.push(result);
+  try {
+    for (const [i, p] of plan.entries()) {
+      console.log(`\n[${i + 1}/${plan.length}] ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
+      const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, sandbox, log });
+      const path = await writeRegistryResult(registryDir, result);
+      printTrial(result, artifactsDir);
+      console.log(`    result: ${path}`);
+      done.push(result);
+    }
+  } finally {
+    await sandbox.close();
   }
   printSummary(done);
   console.log('\nPublish: commit and push results/ in the registry clone.');
@@ -261,21 +306,27 @@ async function cmdRun() {
   const checked = await isChecked(project, opts.case, evalLoaded.hash);
   const candidates = await candidatesOf(registry, opts.candidate);
   const n = trialsOption() ?? 1;
+  const sandbox = await openSandbox(project);
+  if (!sandbox) return;
   const done: Result[] = [];
-  for (let t = 1; t <= n; t++) {
-    for (const candidate of candidates) {
-      console.log(`\n${opts.case} × ${candidate.def.id} #${t}`);
-      const { result, artifactsDir } = await runTrial({ registry, project, caseId: opts.case, candidate, trial: t, checked, keepWorkspace: opts.keep, log });
-      printTrial(result, artifactsDir);
-      done.push(result);
+  try {
+    for (let t = 1; t <= n; t++) {
+      for (const candidate of candidates) {
+        console.log(`\n${opts.case} × ${candidate.def.id} #${t}`);
+        const { result, artifactsDir } = await runTrial({ registry, project, caseId: opts.case, candidate, trial: t, checked, sandbox, keepWorkspace: opts.keep, log });
+        printTrial(result, artifactsDir);
+        done.push(result);
+      }
     }
+  } finally {
+    await sandbox.close();
   }
   if (done.length > 1) printSummary(done);
 }
 
 async function cmdServe() {
   const port = Number(opts.port ?? process.env.EVALNET_PORT ?? 4700);
-  const host = opts.host ?? '0.0.0.0';
+  const host = opts.host ?? (IN_CONTAINER ? '0.0.0.0' : '127.0.0.1'); // in the container, docker publishes on 127.0.0.1
   await loadRegistry(registryDir); // fail fast on a bad registry
   serve({ registryDir, projectDir: hasProject() ? projectDir : undefined, port, host });
   console.log(`dashboard on http://${host}:${port} (registry ${registryDir})`);

@@ -1,25 +1,11 @@
 #!/usr/bin/env bash
-# Host wrapper: runs the evalnet CLI in its container.
-#   - the project (git root of the current directory) is mounted read-only,
-#     except .evalnet/local/ (local runs, checks)
-#   - the registry clone ($EVALNET_REGISTRY) is mounted read-write
-#   - auth comes from the project's ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN)
+# Host entry point: runs the CLI with the host's Node (>= 22).
+# Build once in the checkout: npm ci && npm run build
+# How trials are confined is chosen per command (--sandbox os|docker|none, asked if omitted).
 set -euo pipefail
-
-IMAGE="${EVALNET_IMAGE:-eval-net:latest}"
-PROJECT="${EVALNET_PROJECT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-REGISTRY="${EVALNET_REGISTRY:?set EVALNET_REGISTRY to the path of your registry clone}"
-PORT="${EVALNET_PORT:-4700}"
-
-REGISTRY="$(cd "$REGISTRY" && pwd)"
-mkdir -p "$PROJECT/.evalnet/local"
-
-args=(--rm -i --init  # --init: node is not PID 1, so Ctrl+C reaches it
-  -v "$PROJECT:/project:ro"
-  -v "$PROJECT/.evalnet/local:/project/.evalnet/local"
-  -v "$REGISTRY:/registry"
-  -e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN -e EVALNET_CONTRIBUTOR)
-[ -t 1 ] && args+=(-t)
-[ "${1:-}" = serve ] && args+=(-p "127.0.0.1:$PORT:4700")
-
-exec docker run "${args[@]}" "$IMAGE" "$@"
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+if [ ! -f "$ROOT/dist/cli.js" ]; then
+  echo "evalnet: not built — run \`npm ci && npm run build\` in $ROOT" >&2
+  exit 1
+fi
+exec node "$ROOT/dist/cli.js" "$@"

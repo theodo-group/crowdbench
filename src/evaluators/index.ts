@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import type { z } from 'zod';
 import { claudePrint } from '../harness/claude-code.js';
 import { addUsage, emptyUsage } from '../harness/types.js';
+import type { Exec } from '../sandbox.js';
 import type { CommandEvaluator, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
-import { renderTemplate, sh, truncate } from '../util.js';
+import { renderTemplate, truncate } from '../util.js';
 
 export interface EvalContext {
   workDir: string;
@@ -15,6 +16,8 @@ export interface EvalContext {
   diff: string;
   referenceDiff?: string;
   expected?: string;
+  /** Runs command evaluators and the judge, confined by the sandbox. */
+  exec: Exec;
 }
 
 export interface EvaluationOutcome {
@@ -28,7 +31,9 @@ export interface EvaluationOutcome {
 export async function runCommand(ev: z.infer<typeof CommandEvaluator>, ctx: EvalContext): Promise<EvaluatorResult> {
   const base = { type: ev.type, weight: ev.weight };
   const command = renderTemplate(ev.run, ctx.vars);
-  const r = await sh(command, { cwd: ctx.workDir, timeoutSec: ev.timeoutSec });
+  // Eval commands come from the registry: they get no credentials.
+  const { ANTHROPIC_API_KEY: _, CLAUDE_CODE_OAUTH_TOKEN: __, ...env } = process.env;
+  const r = await ctx.exec('bash', ['-c', command], { cwd: ctx.workDir, env, timeoutSec: ev.timeoutSec });
   if (r.timedOut) return { ...base, score: 0, reason: `timed out after ${ev.timeoutSec}s` };
   const last = r.stdout.trim().split('\n').pop() ?? '';
   try {
@@ -89,6 +94,7 @@ export async function runJudge(
     cwd,
     homeDir: join(ctx.scratchDir, 'judge-home'),
     timeoutSec: ev.timeoutSec,
+    exec: ctx.exec,
   });
   if (!r.ok) return { result: { ...base, score: 0, error: `judge failed: ${r.error}` }, usage: r.usage };
   let verdict: any = r.result?.structured_output;

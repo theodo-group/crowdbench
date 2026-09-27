@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runEvaluators, weightedScore } from './evaluators/index.js';
@@ -6,6 +6,7 @@ import { claudeCode } from './harness/claude-code.js';
 import { emptyUsage, type HarnessAdapter } from './harness/types.js';
 import { parseEvalRef, type Project } from './project.js';
 import { type Loaded, type Registry, type ResolvedSkill, resolveSkill } from './registry.js';
+import { type Sandbox, unconfined } from './sandbox.js';
 import {
   type CaseDef,
   type Candidate,
@@ -105,6 +106,8 @@ export interface TrialOptions {
   candidate: ResolvedCandidate;
   trial: number;
   checked: boolean;
+  /** Confines the agent and the evaluators (setup is the contributor's own and runs unconfined). */
+  sandbox?: Sandbox;
   keepWorkspace?: boolean;
   workRoot?: string;
   log?: (msg: string) => void;
@@ -130,11 +133,20 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   const runId = newRunId();
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
+  const sandbox = opts.sandbox ?? unconfined();
   const trialDir = join(opts.workRoot ?? join(tmpdir(), 'evalnet'), runId);
-  const workDir = join(trialDir, 'work');
+  await mkdir(trialDir, { recursive: true });
+  const realTrialDir = await realpath(trialDir); // sandbox rules match real paths (macOS: /var → /private/var)
+  const workDir = join(realTrialDir, 'work');
   const artifactsDir = join(project.localDir, 'runs', runId);
   await mkdir(artifactsDir, { recursive: true });
-  const ctx = { workDir, homeDir: join(trialDir, 'home'), transcriptPath: join(artifactsDir, 'transcript.jsonl') };
+  const confined = sandbox.confine([realTrialDir]);
+  const ctx = {
+    workDir,
+    homeDir: join(realTrialDir, 'home'),
+    transcriptPath: join(artifactsDir, 'transcript.jsonl'),
+    exec: confined,
+  };
 
   let status: TrialStatus = 'completed';
   let error: string | undefined;
@@ -202,7 +214,8 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
         }
         const outcome = await runEvaluators(evalDef.evaluators, {
           workDir,
-          scratchDir: join(trialDir, 'eval'),
+          scratchDir: join(realTrialDir, 'eval'),
+          exec: confined,
           vars: caseDef.vars,
           task: prompt,
           diff,
@@ -250,6 +263,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
     turns,
     toolCalls,
     skillsInvoked,
+    sandbox: sandbox.mode,
     startedAt,
     egress: minEgress(caseDef.egress, project.config.maxEgress),
     ...(error ? { error: truncate(error, 2000) } : {}),
@@ -292,6 +306,7 @@ export async function checkCase(
   project: Project,
   caseId: string,
   log: (msg: string) => void = () => {},
+  sandbox: Sandbox = unconfined(),
 ): Promise<CheckOutcome> {
   const kase = project.cases.get(caseId);
   if (!kase) throw new Error(`unknown case "${caseId}"`);
@@ -309,7 +324,10 @@ export async function checkCase(
   }
 
   const scoreAt = async (commit: string, label: string): Promise<number> => {
-    const dir = join(tmpdir(), 'evalnet', `check-${newRunId()}`);
+    const tmpRoot = join(tmpdir(), 'evalnet', `check-${newRunId()}`);
+    await mkdir(tmpRoot, { recursive: true });
+    const root = await realpath(tmpRoot);
+    const dir = join(root, 'work');
     try {
       log(`${label}: preparing ${commit.slice(0, 10)}`);
       await prepareWorkspace(project.dir, commit, dir);
@@ -320,10 +338,10 @@ export async function checkCase(
       }
       if (ref) await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, dir);
       log(`${label}: evaluating`);
-      const ctx = { workDir: dir, scratchDir: join(dir, '..'), vars: caseDef.vars, task: '', diff: '' };
+      const ctx = { workDir: dir, scratchDir: root, vars: caseDef.vars, task: '', diff: '', exec: sandbox.confine([root]) };
       return weightedScore(await Promise.all(commands.map((c) => runCommand(c, ctx))));
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
     }
   };
 

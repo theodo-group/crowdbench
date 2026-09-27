@@ -10,20 +10,24 @@ Container-first: never run `npm`/`node`/tests on the host. Colima must be runnin
 docker compose build dev                               # after dependency / Dockerfile changes
 docker compose run --rm -T dev npm run typecheck
 docker compose run --rm -T dev npm test
-docker build --target runtime -t eval-net:latest .     # image used by bin/evalnet
+docker build --target runtime -t eval-net:latest .     # image used by --sandbox docker
 ```
 
 - Base image: official `node:22.14.0-bookworm-slim` (pinned) + git + Claude Code (`CLAUDE_CODE_VERSION` build arg). No DHI images.
-- `bin/evalnet` is the host entry point: it runs the CLI in `eval-net:latest`, mounting the project read-only
-  (except `.evalnet/local/`) and `$EVALNET_REGISTRY` read-write.
-- Mounted paths must be under `$HOME` (Colima only mounts home); use `.demo/` (gitignored) for manual runs, not /tmp.
-- Dashboard: `bin/evalnet serve` publishes on `127.0.0.1:4700`, routed by portless as https://localhost
+- The shipped CLI is host-native (`bin/evalnet` → `dist/cli.js`); development still happens in the container.
+- `check`/`run`/`contribute` need `--sandbox os|docker|none` or ask for it: a conscious choice, never defaulted.
+  `docker` re-runs the invocation in `eval-net:latest` (project read-only except `.evalnet/local/`, registry
+  read-write); its mounts must be under `$HOME` (Colima). Use `.demo/` (gitignored) for manual runs, not /tmp.
+- `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
+- Dashboard: `bin/evalnet serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
   (`portless alias evalnet 4700`).
 
 ## Code map
 
 - `src/schema.ts` — zod schemas (Eval, Candidate, Case, ProjectConfig) and the Result type.
 - `src/runner.ts` — trial lifecycle (prepare → setup → agent → diff → hidden files → evaluate), case self-check, egress filtering.
+- `src/sandbox.ts` — sandbox modes; confines the agent, command evaluators and judge (not setup) to the trial dir.
+  `src/docker.ts` — `--sandbox docker` re-exec.
 - `src/workspace.ts` — history-free workspaces via `git archive`, diffs, hidden-file injection.
 - `src/harness/` — adapters (`claude-code.ts`); add new harnesses to `ADAPTERS` in `runner.ts`.
 - `src/evaluators/` — `command` and `llm-judge`.
