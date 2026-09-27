@@ -25,6 +25,7 @@
   a:hover { text-decoration: underline; }
   a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
   code, .id { font-family: var(--mono); font-size: .88em; }
+  .id { white-space: nowrap; } /* never split an id like cc-opus-5-5-plain at its hyphens */
   .muted { color: var(--muted); }
   .pass { color: var(--pass); } .fail { color: var(--fail); } .warn { color: var(--warn); }
 
@@ -67,6 +68,10 @@
   tr:last-child td { border-bottom: 0; }
   tbody tr.click { cursor: pointer; }
   tbody tr.click:hover { background: var(--soft); }
+  /* The baseline is the reference row: tinted, with the verdict's neutral left edge. */
+  tbody tr.baseline { background: var(--soft); }
+  tbody tr.baseline:hover { background: color-mix(in srgb, var(--soft), var(--line) 45%); }
+  tbody tr.baseline td:first-child { box-shadow: inset 3px 0 var(--muted); }
   td small { display: block; color: var(--muted); font-size: 12px; }
   .explain { margin-top: 10px; font-size: 13px; color: var(--muted); }
   .explain summary { cursor: pointer; }
@@ -90,6 +95,7 @@
   .placeholder { color: var(--link); }
 
   .rate { display: inline-flex; align-items: center; gap: 10px; }
+  .rate > span { min-width: 5.5em; } /* fixed label width so bars line up across rows */
   .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
   .score-line { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .score-line:last-child { border-bottom: 0; }
@@ -283,8 +289,8 @@
       </div>` : '<p class="lede">The definition of this version is no longer in the registry.</p>';
 
     // Candidates
-    const candRows = s.candidates.map((c) => `<tr class="click" data-href="${hrefCand(meta, c.candidate)}">
-      <td>${candLink(meta, c.candidate)}${c.candidate === meta.baseline ? ' <span class="chip muted">baseline</span>' : ''}<small>${esc(cand(c.candidate)?.model ?? '')}${skillsOf(c.candidate).length ? `, ${skillsOf(c.candidate).map((k) => esc(k.ref)).join(', ')}` : ', no skills'}</small></td>
+    const candRows = s.candidates.map((c) => `<tr class="click${c.candidate === meta.baseline ? ' baseline' : ''}" data-href="${hrefCand(meta, c.candidate)}">
+      <td>${candLink(meta, c.candidate)}<small>${c.candidate === meta.baseline ? 'Baseline: ' : ''}${esc(cand(c.candidate)?.model ?? '')}${skillsOf(c.candidate).length ? `, ${skillsOf(c.candidate).map((k) => esc(k.ref)).join(', ')}` : ', no skills'}</small></td>
       <td>${c.valid}${c.infraErrors ? `<small class="warn">+${c.infraErrors} broken</small>` : ''}</td>
       <td>${rateBar(c.successRate, c.successInterval)}</td>
       <td>${c.meanScore == null ? '–' : c.meanScore.toFixed(2)}</td>
