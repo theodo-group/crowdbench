@@ -57,6 +57,12 @@
   .verdict .claim { font-size: 21px; line-height: 1.4; max-width: 60ch; }
   .verdict ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
   .verdict + .verdict { margin-top: 10px; }
+  /* A command to copy: its own block, never wrapped mid-command. */
+  .cmd { display: block; width: fit-content; max-width: 100%; margin-top: 12px; padding: 10px 14px; overflow-x: auto;
+    font-size: 14px; line-height: 1.5; white-space: nowrap; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
+  .verdict .more { margin: 14px 0 0; color: var(--muted); }
+  .verdict .more .cmd { color: var(--ink); }
+  .cmd::before { content: '$ '; color: var(--muted); user-select: none; }
 
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; }
   .panel + .panel { margin-top: 12px; }
@@ -416,7 +422,8 @@
         const costNote = c.delta?.costUsd == null ? '' : Math.abs(c.delta.costUsd) < 0.001 ? ', at about the same cost per run' : `, at ${usd(Math.abs(c.delta.costUsd))} ${c.delta.costUsd > 0 ? 'more' : 'less'} per run`;
         return `<div class="verdict ${v.kind}"><div class="call">${call}</div>
           <div class="claim">${candLink(meta, c.candidate)} passed ${pct(c.successRate)} of its runs, against ${pct(base.successRate)} for the baseline ${candLink(meta, base.candidate)}${c.delta ? ` (${pts(c.delta.successRate)} on the ${plural(c.delta.cases, 'case')} both ran${costNote})` : ''}.</div>
-          ${v.caveats.length ? `<ul>${v.caveats.map((x) => `<li>${esc(x[0].toUpperCase() + x.slice(1))}.</li>`).join('')}</ul>` : ''}</div>`;
+          ${v.caveats.length ? `<ul>${v.caveats.map((x) => `<li>${esc(x[0].toUpperCase() + x.slice(1))}.</li>`).join('')}</ul>` : ''}
+          ${v.kind === 'inconclusive' && meta.status === 'open' ? `<p class="more">More runs would settle it. Projects with a matching case can contribute with:<code class="cmd">evalnet contribute ${esc(meta.id)}</code></p>` : ''}</div>`;
       }).join('');
     } else if (runs.length) {
       verdicts = `<div class="verdict"><div class="call">No baseline set</div><div class="claim">This eval has no baseline candidate, so candidates are listed side by side without a verdict.</div></div>`;
@@ -499,7 +506,7 @@
       ${byCaseTable(meta, s, names)}
       <h2>Runs</h2>
       <p class="lede">Every attempt, newest first. Click one for its score breakdown, changes and transcript.</p>
-      ${runsTable(meta, evalRuns(meta))}` : `<div class="verdict"><div class="call">No runs yet</div><div class="claim">Projects with a matching case can contribute with <code>evalnet contribute ${esc(meta.id)}</code>.</div></div>`}
+      ${runsTable(meta, evalRuns(meta))}` : `<div class="verdict"><div class="call">No runs yet</div><div class="claim">Projects with a matching case can contribute with:<code class="cmd">evalnet contribute ${esc(meta.id)}</code></div></div>`}
       ${tested}`;
   }
 
