@@ -9,6 +9,8 @@ export interface TrialContext {
   transcriptPath: string;
   /** Runs the agent, confined by the sandbox to this trial's directories. */
   exec: Exec;
+  /** Progress messages for the operator (e.g. a heartbeat during long agent runs). */
+  log?: (msg: string) => void;
 }
 
 export interface AgentInput {

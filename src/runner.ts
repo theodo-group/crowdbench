@@ -146,6 +146,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
     homeDir: join(realTrialDir, 'home'),
     transcriptPath: join(artifactsDir, 'transcript.jsonl'),
     exec: confined,
+    log,
   };
 
   let status: TrialStatus = 'completed';

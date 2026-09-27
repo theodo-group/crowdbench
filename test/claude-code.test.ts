@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapStatus, StreamParser } from '../src/harness/claude-code.js';
+import { heartbeat, mapStatus, StreamParser } from '../src/harness/claude-code.js';
 
 describe('StreamParser', () => {
   it('reads usage and cost from the result event', () => {
@@ -52,4 +52,16 @@ describe('mapStatus', () => {
     expect(mapStatus({ ...r('success'), is_error: true }, false)).toBe('harness_error');
     expect(mapStatus({ ...r('error_max_turns'), is_error: true }, false)).toBe('completed');
   });
+});
+
+it('formats a heartbeat line from the stream so far', () => {
+  const p = new StreamParser();
+  expect(heartbeat(p, 5)).toBe('agent 5s · 0 turns · 0 tool calls · 0 out tokens');
+  p.push(
+    JSON.stringify({
+      type: 'assistant',
+      message: { id: 'm1', usage: { output_tokens: 12345 }, content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] },
+    }),
+  );
+  expect(heartbeat(p, 150)).toBe('agent 2m30s · 1 turns · 1 tool calls · 12.3k out tokens · last: Bash');
 });

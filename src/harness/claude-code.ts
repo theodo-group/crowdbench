@@ -47,6 +47,8 @@ export class StreamParser {
   result: ResultEvent | undefined;
   private messages = new Map<string, ApiUsage>();
   private tools = new Map<string, { name: string; input: any }>();
+  /** Name of the most recent tool the agent called. */
+  lastTool: string | undefined;
 
   push(line: string): void {
     if (!line.trim()) return;
@@ -60,7 +62,10 @@ export class StreamParser {
     else if (event.type === 'assistant' && event.message?.id) {
       if (event.message.usage) this.messages.set(event.message.id, event.message.usage);
       for (const block of event.message.content ?? []) {
-        if (block?.type === 'tool_use' && block.id) this.tools.set(block.id, { name: block.name, input: block.input });
+        if (block?.type === 'tool_use' && block.id) {
+          this.tools.set(block.id, { name: block.name, input: block.input });
+          this.lastTool = block.name;
+        }
       }
     }
   }
@@ -95,6 +100,27 @@ export class StreamParser {
   turns(): number | null {
     return this.result?.num_turns ?? (this.messages.size || null);
   }
+}
+
+const HEARTBEAT_SEC = 30;
+
+function formatDuration(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m ? `${m}m${String(s).padStart(2, '0')}s` : `${s}s`;
+}
+
+/** One progress line for a running agent, e.g. `agent 2m30s · 14 turns · 37 tool calls · 12.3k out tokens · last: Bash`. */
+export function heartbeat(parser: StreamParser, elapsedSec: number): string {
+  const out = parser.usage().outputTokens;
+  const parts = [
+    `agent ${formatDuration(elapsedSec)}`,
+    `${parser.turns() ?? 0} turns`,
+    `${parser.toolCalls()} tool calls`,
+    `${out >= 1000 ? `${(out / 1000).toFixed(1)}k` : out} out tokens`,
+  ];
+  if (parser.lastTool) parts.push(`last: ${parser.lastTool}`);
+  return parts.join(' · ');
 }
 
 /** Environment for a claude process isolated in its own HOME. */
@@ -152,6 +178,10 @@ export const claudeCode: HarnessAdapter = {
     ];
     const transcript = createWriteStream(ctx.transcriptPath);
     const parser = new StreamParser();
+    const started = Date.now();
+    const ticker = ctx.log
+      ? setInterval(() => ctx.log?.(heartbeat(parser, (Date.now() - started) / 1000)), HEARTBEAT_SEC * 1000)
+      : undefined;
     try {
       const r = await ctx.exec(CLAUDE_BIN, args, {
         cwd: ctx.workDir,
@@ -183,6 +213,7 @@ export const claudeCode: HarnessAdapter = {
         error: String(err),
       };
     } finally {
+      clearInterval(ticker);
       await new Promise((res) => transcript.end(res));
     }
   },
