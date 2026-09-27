@@ -229,7 +229,10 @@ interface HarnessAdapter {
   --model <m> --permission-mode bypassPermissions --max-budget-usd <b>
   --setting-sources project,local`. Skills are copied to
   `<work>/.claude/skills/<name>/`. Usage, cost, turns and duration are read
-  from the final `result` event. The sandbox (above) is the permission boundary.
+  from the final `result` event, the main model's context window from its `modelUsage`
+  (else the largest reported). Peak context — the largest prompt of a single call
+  (input + cache read + cache creation tokens) — comes from the `assistant` events, so it
+  survives killed runs. The sandbox (above) is the permission boundary.
 - Later: codex, cursor-agent, aider, custom Agent SDK agents.
 
 Later, for harnesses that don't report usage (or to cross-check those that do),
@@ -270,8 +273,10 @@ concurrent contributors never produce merge conflicts.
   "evaluators": [ { "type": "command", "weight": 0.7, "score": 1 },
                   { "type": "llm-judge", "weight": 0.3, "score": 0.5, "reason": "…" } ],
   "usage": { "inputTokens": 41200, "outputTokens": 1800, "cacheReadTokens": 350000,
-             "cacheCreationTokens": 40000, "costUsd": 1.42 },
-  "evalUsage": { "costUsd": 0.08, "…": "…" },
+             "cacheCreationTokens": 40000, "costUsd": 1.42,
+             "peakContextTokens": 61000,  // largest single-call prompt; null/absent if unknown or older
+             "contextWindow": 200000 },   // main model's window; null/absent if unknown or older
+  "evalUsage": { "costUsd": 0.08, "…": "…" },  // judge: contextWindow only, peakContextTokens null
   "time": { "setupSec": 21, "agentSec": 280, "evalSec": 25, "totalSec": 330 },
   "turns": 34,
   "sandbox": "os",                 // os | docker | none (absent in older results)
@@ -296,6 +301,7 @@ Per eval × candidate, over valid trials:
 - **mean score** (partial success),
 - **cost**: mean per trial, and **cost per success** = total cost / passes,
 - **tokens**: input / output / cache, mean per trial,
+- **peak context**: mean of the per-trial peak prompt size, over trials that recorded it,
 - **time**: p50 / p90 of agent time,
 - **delta vs baseline**, paired by case: only cases where both candidates have
   valid trials, so a harder case mix does not bias the comparison.

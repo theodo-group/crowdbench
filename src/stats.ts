@@ -47,6 +47,8 @@ export interface CandidateStats {
   meanInputTokens: number | null;
   meanOutputTokens: number | null;
   meanCacheReadTokens: number | null;
+  /** Mean of the per-trial peak context size, over trials that recorded it. */
+  meanPeakContextTokens: number | null;
   agentSecP50: number | null;
   agentSecP90: number | null;
   meanTurns: number | null;
@@ -78,6 +80,10 @@ export function candidateStats(candidate: string, results: Result[], hasSkills =
     meanInputTokens: mean(valid.map((r) => r.usage.inputTokens)),
     meanOutputTokens: mean(valid.map((r) => r.usage.outputTokens)),
     meanCacheReadTokens: mean(valid.map((r) => r.usage.cacheReadTokens)),
+    // Absent in results recorded before peak context was tracked.
+    meanPeakContextTokens: mean(
+      valid.map((r) => r.usage.peakContextTokens).filter((t): t is number => typeof t === 'number'),
+    ),
     agentSecP50: percentile(valid.map((r) => r.time.agentSec), 0.5),
     agentSecP90: percentile(valid.map((r) => r.time.agentSec), 0.9),
     meanTurns: mean(valid.map((r) => r.turns).filter((t): t is number => t !== null)),

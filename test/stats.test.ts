@@ -16,8 +16,8 @@ function result(over: Partial<Omit<Result, 'candidate'>> & { candidate: string; 
     score: 1,
     passed: true,
     evaluators: [],
-    usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 1 },
-    evalUsage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.1 },
+    usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 1, peakContextTokens: null, contextWindow: null },
+    evalUsage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.1, peakContextTokens: null, contextWindow: null },
     time: { setupSec: 0, agentSec: 10, evalSec: 0, totalSec: 10 },
     turns: 3,
     toolCalls: 5,
@@ -54,6 +54,20 @@ describe('candidateStats', () => {
     expect(s.successRate).toBe(0.5);
     expect(s.meanScore).toBe(0.75);
     expect(s.costPerSuccessUsd).toBe(2);
+  });
+
+  it('averages peak context over trials that recorded it', () => {
+    const base = result({ candidate: 'a', caseId: 'c1' }).usage;
+    const { peakContextTokens: _, contextWindow: __, ...legacy } = base; // result stored before the fields existed
+    const s = candidateStats('a', [
+      result({ candidate: 'a', caseId: 'c1', usage: { ...base, peakContextTokens: 1000 } }),
+      result({ candidate: 'a', caseId: 'c1', usage: { ...base, peakContextTokens: 3000 } }),
+      result({ candidate: 'a', caseId: 'c1', usage: { ...base, peakContextTokens: null } }),
+      result({ candidate: 'a', caseId: 'c1', usage: legacy as Result['usage'] }),
+      result({ candidate: 'a', caseId: 'c1', status: 'harness_error', usage: { ...base, peakContextTokens: 90000 } }),
+    ]);
+    expect(s.meanPeakContextTokens).toBe(2000);
+    expect(candidateStats('a', [result({ candidate: 'a', caseId: 'c1' })]).meanPeakContextTokens).toBeNull();
   });
 });
 

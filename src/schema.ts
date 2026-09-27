@@ -112,6 +112,13 @@ export interface Usage {
   cacheReadTokens: number;
   cacheCreationTokens: number;
   costUsd: number | null;
+  /**
+   * Largest prompt of a single model call (input + cache read + cache creation tokens).
+   * Null when unknown; absent in results from before it was recorded, so read it as `?? null`.
+   */
+  peakContextTokens: number | null;
+  /** Context window of the main model, as reported by the harness. Null/absent when unknown. */
+  contextWindow: number | null;
 }
 
 export interface EvaluatorResult {

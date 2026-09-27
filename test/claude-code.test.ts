@@ -12,7 +12,10 @@ describe('StreamParser', () => {
         usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 300, cache_creation_input_tokens: 40 },
       }),
     );
-    expect(p.usage()).toEqual({ inputTokens: 100, outputTokens: 20, cacheReadTokens: 300, cacheCreationTokens: 40, costUsd: 0.12 });
+    expect(p.usage()).toEqual({
+      inputTokens: 100, outputTokens: 20, cacheReadTokens: 300, cacheCreationTokens: 40, costUsd: 0.12,
+      peakContextTokens: 5, contextWindow: null,
+    });
     expect(p.turns()).toBe(4);
   });
 
@@ -25,6 +28,43 @@ describe('StreamParser', () => {
     p.push('not json');
     expect(p.usage()).toMatchObject({ inputTokens: 20, outputTokens: 5, costUsd: null });
     expect(p.turns()).toBe(2);
+  });
+
+  it('tracks the peak per-message prompt size and the main model context window', () => {
+    const p = new StreamParser();
+    const msg = (id: string, input: number, read: number, created: number) =>
+      JSON.stringify({
+        type: 'assistant',
+        message: { id, usage: { input_tokens: input, output_tokens: 7, cache_read_input_tokens: read, cache_creation_input_tokens: created } },
+      });
+    p.push(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-main' }));
+    p.push(msg('m1', 10, 1000, 500)); // 1510
+    p.push(msg('m2', 5, 3000, 200)); // 3205
+    p.push(msg('m3', 20, 2000, 0)); // 2020
+    // Killed run: peak is known, context window isn't.
+    expect(p.usage()).toMatchObject({ peakContextTokens: 3205, contextWindow: null, costUsd: null });
+    p.push(
+      JSON.stringify({
+        type: 'result', subtype: 'success', total_cost_usd: 0.5, num_turns: 3,
+        usage: { input_tokens: 35, output_tokens: 21 },
+        modelUsage: {
+          'claude-small': { contextWindow: 1000000, maxOutputTokens: 8192 },
+          'claude-main': { contextWindow: 200000, maxOutputTokens: 32000 },
+        },
+      }),
+    );
+    expect(p.usage()).toMatchObject({ inputTokens: 35, peakContextTokens: 3205, contextWindow: 200000, costUsd: 0.5 });
+  });
+
+  it('takes the largest context window when the main model is unknown', () => {
+    const p = new StreamParser();
+    p.push(
+      JSON.stringify({
+        type: 'result', subtype: 'success',
+        modelUsage: { a: { contextWindow: 200000 }, b: { contextWindow: 1000000 }, c: {} },
+      }),
+    );
+    expect(p.usage()).toMatchObject({ peakContextTokens: null, contextWindow: 1000000 });
   });
 });
 

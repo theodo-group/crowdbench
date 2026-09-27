@@ -29,7 +29,10 @@ function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout'): HarnessAdapter 
       }
       return {
         status: behavior === 'timeout' ? 'timeout' : 'completed',
-        usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.01 },
+        usage: {
+          inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.01,
+          peakContextTokens: 100, contextWindow: 200000,
+        },
         turns: 2,
         toolCalls: 3,
         skillsInvoked: ['js-conventions', 'unrelated-builtin'],

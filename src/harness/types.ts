@@ -44,7 +44,12 @@ export const emptyUsage = (): Usage => ({
   cacheReadTokens: 0,
   cacheCreationTokens: 0,
   costUsd: null,
+  peakContextTokens: null,
+  contextWindow: null,
 });
+
+const maxOrNull = (a: number | null | undefined, b: number | null | undefined): number | null =>
+  a == null ? (b ?? null) : b == null ? a : Math.max(a, b);
 
 export function addUsage(a: Usage, b: Usage): Usage {
   return {
@@ -53,5 +58,7 @@ export function addUsage(a: Usage, b: Usage): Usage {
     cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
     cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
     costUsd: a.costUsd === null && b.costUsd === null ? null : (a.costUsd ?? 0) + (b.costUsd ?? 0),
+    peakContextTokens: maxOrNull(a.peakContextTokens, b.peakContextTokens),
+    contextWindow: maxOrNull(a.contextWindow, b.contextWindow),
   };
 }

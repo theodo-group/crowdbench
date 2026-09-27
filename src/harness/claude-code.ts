@@ -25,23 +25,48 @@ export interface ResultEvent {
   num_turns?: number;
   duration_ms?: number;
   usage?: ApiUsage;
+  /** Per-model totals, including each model's context window. */
+  modelUsage?: Record<string, { contextWindow?: number; maxOutputTokens?: number }>;
   result?: string;
   structured_output?: unknown;
 }
 
-export function toUsage(u: ApiUsage | undefined, costUsd: number | null): Usage {
+export function toUsage(
+  u: ApiUsage | undefined,
+  costUsd: number | null,
+  context: { peakContextTokens?: number | null; contextWindow?: number | null } = {},
+): Usage {
   return {
     inputTokens: u?.input_tokens ?? 0,
     outputTokens: u?.output_tokens ?? 0,
     cacheReadTokens: u?.cache_read_input_tokens ?? 0,
     cacheCreationTokens: u?.cache_creation_input_tokens ?? 0,
     costUsd,
+    peakContextTokens: context.peakContextTokens ?? null,
+    contextWindow: context.contextWindow ?? null,
   };
+}
+
+/** Prompt size of one model call: everything it read, cached or not. */
+export function promptTokens(u: ApiUsage): number {
+  return (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+}
+
+/** Context window of `model` in the result's modelUsage, else the largest one reported. */
+export function contextWindowOf(modelUsage: ResultEvent['modelUsage'], model: string | undefined): number | null {
+  if (!modelUsage) return null;
+  const own = model ? modelUsage[model]?.contextWindow : undefined;
+  if (typeof own === 'number') return own;
+  const all = Object.values(modelUsage)
+    .map((m) => m?.contextWindow)
+    .filter((w): w is number => typeof w === 'number');
+  return all.length ? Math.max(...all) : null;
 }
 
 /**
  * Incremental parser for `--output-format stream-json`. Keeps the final result event
  * and, as a fallback for killed runs, sums usage of assistant messages (deduplicated by id).
+ * Tracks the largest per-message prompt (peak context) either way.
  */
 export class StreamParser {
   result: ResultEvent | undefined;
@@ -49,6 +74,9 @@ export class StreamParser {
   private tools = new Map<string, { name: string; input: any }>();
   /** Name of the most recent tool the agent called. */
   lastTool: string | undefined;
+  /** Main agent model, from the init event (or the first assistant message). */
+  model: string | undefined;
+  private peakContext: number | null = null;
 
   push(line: string): void {
     if (!line.trim()) return;
@@ -59,8 +87,13 @@ export class StreamParser {
       return;
     }
     if (event.type === 'result') this.result = event as ResultEvent;
+    else if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') this.model = event.model;
     else if (event.type === 'assistant' && event.message?.id) {
-      if (event.message.usage) this.messages.set(event.message.id, event.message.usage);
+      if (!this.model && typeof event.message.model === 'string') this.model = event.message.model;
+      if (event.message.usage) {
+        this.messages.set(event.message.id, event.message.usage);
+        this.peakContext = Math.max(this.peakContext ?? 0, promptTokens(event.message.usage));
+      }
       for (const block of event.message.content ?? []) {
         if (block?.type === 'tool_use' && block.id) {
           this.tools.set(block.id, { name: block.name, input: block.input });
@@ -71,8 +104,12 @@ export class StreamParser {
   }
 
   usage(): Usage {
-    if (this.result) return toUsage(this.result.usage, this.result.total_cost_usd ?? null);
-    const sum = emptyUsage();
+    const context = {
+      peakContextTokens: this.peakContext,
+      contextWindow: contextWindowOf(this.result?.modelUsage, this.model),
+    };
+    if (this.result) return toUsage(this.result.usage, this.result.total_cost_usd ?? null, context);
+    const sum = { ...emptyUsage(), ...context };
     for (const u of this.messages.values()) {
       sum.inputTokens += u.input_tokens ?? 0;
       sum.outputTokens += u.output_tokens ?? 0;
@@ -261,7 +298,10 @@ export async function claudePrint(opts: {
   } catch {
     /* handled below */
   }
-  const usage = toUsage(result?.usage, result?.total_cost_usd ?? null);
+  // Single call with --output-format json: no per-message usage, so no peak context.
+  const usage = toUsage(result?.usage, result?.total_cost_usd ?? null, {
+    contextWindow: contextWindowOf(result?.modelUsage, opts.model),
+  });
   if (!result || result.is_error || r.code !== 0) {
     return { ok: false, result, usage, error: (r.timedOut ? 'timeout' : r.stderr.trim() || result?.result || r.stdout).slice(0, 2000) };
   }
