@@ -12,6 +12,8 @@ export interface EvalContext {
   /** Scratch space for evaluators (judge HOME, cwd). */
   scratchDir: string;
   vars: Record<string, string>;
+  /** The case's test command, for command evaluators without `run`. */
+  test?: string;
   task: string;
   diff: string;
   referenceDiff?: string;
@@ -30,7 +32,8 @@ export interface EvaluationOutcome {
 
 export async function runCommand(ev: z.infer<typeof CommandEvaluator>, ctx: EvalContext): Promise<EvaluatorResult> {
   const base = { type: ev.type, weight: ev.weight };
-  const command = renderTemplate(ev.run, ctx.vars);
+  const command = ev.run !== undefined ? renderTemplate(ev.run, ctx.vars) : ctx.test;
+  if (!command) throw new Error('command evaluator has no `run` and the case no `test`');
   // Eval commands come from the registry: they get no credentials.
   const { ANTHROPIC_API_KEY: _, CLAUDE_CODE_OAUTH_TOKEN: __, ...env } = process.env;
   const r = await ctx.exec('bash', ['-c', command], { cwd: ctx.workDir, env, timeoutSec: ev.timeoutSec });

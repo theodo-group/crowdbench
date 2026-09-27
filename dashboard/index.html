@@ -239,7 +239,9 @@
   }
 
   function describeEvaluator(ev) {
-    if (ev.type === 'command') return `Runs <code>${esc(ev.run)}</code> on the result. Full marks if it succeeds, zero otherwise.`;
+    if (ev.type === 'command') return ev.run != null
+      ? `Runs <code>${esc(ev.run)}</code> on the result. Full marks if it succeeds, zero otherwise.`
+      : `Runs each case's own tests on the result. Full marks if they pass, zero otherwise.`;
     return `An AI grader (<code>${esc(ev.model)}</code>) reads the task, the agent's changes and the reference solution, and scores them against this rubric:`;
   }
 
@@ -424,7 +426,7 @@
     const full = data.evals.find((e) => e.id === meta.id && e.version === meta.version);
     const tested = full ? `
       <h2>What's being tested</h2>
-      <p class="lede">Every candidate gets the same task on each case. Words in blue are filled in by each case.</p>
+      <p class="lede">Every candidate gets the same task on each case.${/\{\{/.test(full.prompt) ? ' Words in blue are filled in by each case.' : ''}</p>
       <div class="panel"><strong>Task given to the agent</strong><pre>${highlightPrompt(full.prompt)}</pre></div>
       <div class="panel"><strong>How a run is scored</strong>
         ${full.evaluators.map((ev) => `<div class="score-line"><div>${describeEvaluator(ev)}</div><div class="muted">${Math.round(ev.weight / full.evaluators.reduce((t, e) => t + e.weight, 0) * 100)}% of the score</div>
@@ -579,6 +581,7 @@
           <dt>Starts from</dt><dd><code>${esc(lc.initialState)}</code><br><span class="muted">The agent gets this commit's files in a fresh repository, with no history.</span></dd>
           ${lc.endState.ref ? `<dt>Reference solution</dt><dd><code>${esc(lc.endState.ref)}</code><br><span class="muted">One correct answer. Shown to the AI grader, never to the agent.</span></dd>` : ''}
           ${lc.endState.hiddenFiles.length ? `<dt>Hidden files</dt><dd>${lc.endState.hiddenFiles.map((f) => `<code>${esc(f)}</code>`).join('<br>')}<br><span class="muted">Copied from the reference solution after the agent finishes, then used for grading.</span></dd>` : ''}
+          ${lc.test ? `<dt>Tests</dt><dd><code>${esc(lc.test)}</code><br><span class="muted">Run on the agent's result by the eval's command evaluators.</span></dd>` : ''}
           <dt>Setup commands</dt><dd>${lc.setup.length ? lc.setup.map((x) => `<code>${esc(x)}</code>`).join('<br>') : '<span class="muted">none</span>'}</dd>
           ${lc.endState.expected ? `<dt>Expected result</dt><dd>${esc(lc.endState.expected)}</dd>` : ''}
           <dt>Values</dt><dd>${Object.entries(lc.vars).map(([k, v]) => `<code>${esc(k)}</code>: ${esc(v)}`).join('<br>') || '–'}</dd>
@@ -609,7 +612,7 @@
     const totalW = r.evaluators.reduce((t, e) => t + e.weight, 0) || 1;
     const scoring = r.evaluators.length ? r.evaluators.map((e, i) => {
       const def = full?.evaluators[i];
-      const what = e.type === 'command' ? `Command ${def ? `<code>${esc(def.run)}</code>` : ''}` : `AI grader${def ? ` (<code>${esc(def.model)}</code>)` : ''}`;
+      const what = e.type === 'command' ? `Command ${def ? (def.run != null ? `<code>${esc(def.run)}</code>` : `${localCase(r.case.id)?.test ? `<code>${esc(localCase(r.case.id).test)}</code> ` : ''}<span class="muted">(the case's tests)</span>`) : ''}` : `AI grader${def ? ` (<code>${esc(def.model)}</code>)` : ''}`;
       return `<div class="score-line"><div>${what} <span class="muted">weight ${Math.round((e.weight / totalW) * 100)}%</span></div>
         <div><strong class="${e.score >= 1 ? 'pass' : e.score <= 0 ? 'fail' : ''}">${e.score.toFixed(2)}</strong></div>
         ${e.reason || e.error ? `<div class="why">${esc(e.error ?? e.reason)}</div>` : ''}</div>`;

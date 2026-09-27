@@ -58,8 +58,8 @@ limits:
   timeoutSec: 1200
   maxCostUsd: 3
 evaluators:
-  - type: command               # deterministic
-    run: "{{testCommand}}"      # vars allowed; runs in the workspace after the agent is done
+  - type: command               # deterministic; runs in the workspace after the agent is done
+    # no `run`: runs the case's `test`. A fixed `run: <command>` (vars allowed) is for evals tied to one toolchain.
     weight: 0.7
   - type: llm-judge
     model: sonnet
@@ -68,6 +68,13 @@ evaluators:
     weight: 0.3
 passThreshold: 0.8
 ```
+
+The prompt states the job; `vars` fill in only what depends on the repo (names,
+paths, the domain). A bare `{{task}}` prompt would leave the eval with no task of
+its own: every case would test something different under the same name. Keep
+the prompt free of hints about *how* to do the job well, or every candidate gets
+them. How to test the result depends on each repo's toolchain, so it's the
+case's `test`, not a template var.
 
 `status: closed` stops new contributions (the CLI refuses unless `--force`);
 existing results stay on the dashboard.
@@ -103,7 +110,7 @@ vars:
   method: POST
   path: /invoices
   behavior: creates a draft invoice
-  testCommand: npm test -- invoices
+test: npm test -- invoices      # the tests for this repo, run by the eval's command evaluators without `run`
 endState:
   ref: e4f5g6h                  # reference solution (optional)
   hiddenFiles:                  # copied from ref into the workspace AFTER the agent finishes

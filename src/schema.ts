@@ -13,7 +13,8 @@ export type Egress = z.infer<typeof Egress>;
 
 export const CommandEvaluator = z.object({
   type: z.literal('command'),
-  run: z.string(),
+  // Omitted: runs the case's `test` command, which depends on each repo's toolchain and tests.
+  run: z.string().optional(),
   weight: z.number().positive().default(1),
   timeoutSec: z.number().positive().default(600),
 });
@@ -69,6 +70,8 @@ export const CaseDef = z.object({
   initialState: z.string(),
   setup: z.array(z.string()).default([]),
   vars: z.record(z.string()).default({}),
+  // Tests the result; run by the eval's command evaluators that have no `run` of their own.
+  test: z.string().optional(),
   endState: z
     .object({
       ref: z.string().optional(),

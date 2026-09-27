@@ -94,8 +94,13 @@ dependencies"). These go into the case's `expected`, which only the judge sees.
 Keep the task and `expected` consistent: the judge must not grade on anything
 the task doesn't ask for or clearly imply. If the user required something
 (e.g. "add tests"), it belongs in the task text too; otherwise leave it out of
-`expected`. When reusing an eval whose prompt is a fixed template, check that
-the rendered prompt still carries every requirement you grade on.
+`expected`.
+
+The agent receives the eval's prompt with the case's `vars` filled in. So split
+the task: the job itself goes in the eval prompt, the same for every case, and
+what depends on this repo (names, paths, the domain, the user's specifics) goes
+in `vars`. Check that the rendered prompt still carries every requirement you
+grade on.
 
 ## 4. Decide how a run is graded
 
@@ -104,7 +109,7 @@ Deterministic checks first, the LLM judge for the rest.
 1. **Tests added or changed at `ref`** that fail at `initialState` and pass at
    `ref` are ideal. List them in `endState.hiddenFiles`: they're copied in only
    after the agent finishes, so the agent can't see them or game them. Put the
-   command that runs *just those tests* in a var (e.g. `testCommand`).
+   command that runs *just those tests* in the case's `test`.
 2. **No such tests**: propose writing them. Create them on a branch
    `evalnet/<case-id>` started from `ref` (ask first), verify they pass there and
    fail at `initialState`, and use that branch's commit as `endState.ref`. Test
@@ -121,13 +126,18 @@ reliance on files the agent is likely to rename. A flaky test turns the eval int
 
 Look at the registry (`$EVALNET_REGISTRY/evals/`, `evalnet list --all`):
 
-- **Reuse** an eval whose prompt is a template the task fits (e.g. prompt
-  `{{task}}` with a `testCommand` var). This is the common case: evals are
-  classes of tasks, cases are instances. Match its `vars` exactly.
+- **Reuse** an eval whose prompt states the same job with placeholders this
+  repo can fill. This is the common case: an eval is a job, cases are the repos
+  and contexts it's done in. Match its `vars` exactly.
 - **Create** one only when no eval fits, usually because the user wants to
   compare specific candidates (a skill's versions) on this kind of task. The
-  eval file is shared with every contributor, so keep it generic: task text,
-  project names, paths and criteria stay in the case. Ask which candidates to
+  prompt states the job in a sentence or two, with `{{placeholders}}` for what
+  changes from repo to repo. Never a bare `{{task}}`: the eval would have no job
+  of its own and every case would test something different. Don't put hints
+  about how to do it well in the prompt: that's what the skills are compared on.
+  The eval file is shared with every contributor, so project names, paths and
+  criteria stay in the case. Leave `run` out of command evaluators so they run
+  the case's `test`. Ask which candidates to
   compare and which is the baseline. List existing ones in
   `$EVALNET_REGISTRY/candidates/`, and create candidate files for new skill
   versions if needed. Start with `status: open`, `version: 1`.

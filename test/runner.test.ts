@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
 import { loadProject } from '../src/project.js';
 import { loadRegistry } from '../src/registry.js';
-import { checkCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
+import { checkCase, evalForCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
 import type { Sandbox } from '../src/sandbox.js';
 import { exec } from '../src/util.js';
 import { demoProject, testRegistry } from './helpers.js';
@@ -139,5 +139,13 @@ describe('checkCase', () => {
     const { registry, project } = await setup();
     const outcome = await checkCase(registry, project, 'slugify');
     expect(outcome).toMatchObject({ passed: true, initialScore: 0, endScore: 1 });
+  });
+});
+
+describe('evalForCase', () => {
+  it("requires a test command when the eval runs the case's tests", async () => {
+    const { registry, project } = await setup();
+    const { test: _, ...kase } = project.cases.get('slugify')!.def;
+    expect(() => evalForCase(registry, kase)).toThrow(/no `test` command/);
   });
 });

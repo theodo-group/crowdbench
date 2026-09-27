@@ -5,7 +5,7 @@ title: Add a documented string helper to an existing module
 prompt: |
   Add a function `{{fn}}` to `{{file}}`: {{behavior}}.
   Export it alongside the existing functions.
-vars: [fn, file, behavior, testFile]
+vars: [fn, file, behavior]
 candidates:
   - cc-haiku-js-v1
   - cc-haiku-js-v2
@@ -15,8 +15,7 @@ limits:
   timeoutSec: 300
   maxCostUsd: 0.5
 evaluators:
-  - type: command
-    run: node --test {{testFile}}
+  - type: command                # runs the case's `test`
     weight: 0.7
   - type: llm-judge
     model: haiku

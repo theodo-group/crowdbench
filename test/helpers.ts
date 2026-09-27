@@ -27,13 +27,12 @@ version: 1
 status: open
 title: Add a string helper
 prompt: "Add {{fn}} to {{file}}: {{behavior}}"
-vars: [fn, file, behavior, testFile]
+vars: [fn, file, behavior]
 candidates: [cc-haiku-js-v1, cc-haiku-js-v2]
 baseline: cc-haiku-js-v1
 trialsPerCase: 2
 evaluators:
   - type: command
-    run: node --test {{testFile}}
 passThreshold: 1
 `,
   );

@@ -79,7 +79,7 @@ vars:
   behavior: >-
     convert a string to a URL slug — lowercase, trim, replace every run of characters
     other than a-z and 0-9 with a single dash, and strip leading/trailing dashes
-  testFile: test/slugify.test.js
+test: node --test test/slugify.test.js
 endState:
   ref: $SOLUTION
   hiddenFiles: [test/slugify.test.js]

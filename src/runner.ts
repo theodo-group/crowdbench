@@ -73,6 +73,9 @@ export function evalForCase(registry: Registry, kase: CaseDef): Loaded<EvalDef> 
   }
   const missing = loaded.def.vars.filter((v) => kase.vars[v] === undefined);
   if (missing.length) throw new Error(`case ${kase.id}: missing vars ${missing.join(', ')}`);
+  if (kase.test === undefined && loaded.def.evaluators.some((e) => e.type === 'command' && e.run === undefined)) {
+    throw new Error(`case ${kase.id}: eval ${ref.id} runs the case's tests, but the case has no \`test\` command`);
+  }
   return loaded;
 }
 
@@ -223,6 +226,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
           scratchDir: join(realTrialDir, 'eval'),
           exec: confined,
           vars: caseDef.vars,
+          test: caseDef.test,
           task: prompt,
           diff,
           referenceDiff: refDiff,
@@ -344,7 +348,7 @@ export async function checkCase(
       }
       if (ref) await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, dir);
       log(`${label}: evaluating`);
-      const ctx = { workDir: dir, scratchDir: root, vars: caseDef.vars, task: '', diff: '', exec: sandbox.confine([root]) };
+      const ctx = { workDir: dir, scratchDir: root, vars: caseDef.vars, test: caseDef.test, task: '', diff: '', exec: sandbox.confine([root]) };
       return weightedScore(await Promise.all(commands.map((c) => runCommand(c, ctx))));
     } finally {
       await rm(root, { recursive: true, force: true });
