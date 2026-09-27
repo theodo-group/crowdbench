@@ -24,7 +24,8 @@ export async function prepareWorkspace(repoDir: string, commit: string, workDir:
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   await shOk(`git -C ${q(repoDir)} archive --format=tar ${q(commit)} | tar -x -C ${q(workDir)}`);
-  await shOk('git init -q -b main && git add -A && git commit -q --no-verify --allow-empty -m initial', {
+  // No template: the user's init.templateDir could add hooks or leave out info/.
+  await shOk('git init -q --template= -b main && git add -A && git commit -q --no-verify --allow-empty -m initial', {
     cwd: workDir,
     env: GIT_ENV,
   });
@@ -38,7 +39,9 @@ export async function markStart(workDir: string): Promise<string> {
 
 /** Paths that must never show up in the agent's diff (e.g. installed skills). */
 export async function excludeFromDiff(workDir: string, patterns: string[]): Promise<void> {
-  await appendFile(join(workDir, '.git', 'info', 'exclude'), `${patterns.join('\n')}\n`);
+  const info = join(workDir, '.git', 'info');
+  await mkdir(info, { recursive: true });
+  await appendFile(join(info, 'exclude'), `${patterns.join('\n')}\n`);
 }
 
 /** Everything the agent changed since `start`, including untracked files and its own commits. */
