@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { IN_CONTAINER, runInDocker } from './docker.js';
 import { CLAUDE_BIN } from './harness/claude-code.js';
-import { isChecked, loadProject, type Project, writeCheck } from './project.js';
+import { isChecked, loadProject, parseEvalRef, type Project, writeCheck } from './project.js';
 import { loadRegistry, loadResults, type Registry, writeRegistryResult } from './registry.js';
 import {
   caseFullId,
@@ -26,7 +26,7 @@ Usage:
   evalnet list [--all]                         open evals, my matching cases, missing trials
   evalnet validate                             validate the registry and the project config
   evalnet check <case>... | --all              self-check cases (initial fails, reference passes)
-  evalnet contribute <eval> [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
+  evalnet contribute <eval>[@version] [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
                                                run the missing trials, write results to the registry
   evalnet run --case ID --candidate ID [--trials N] [--keep]
                                                ad-hoc trials; results stay local (.evalnet/local/runs)
@@ -245,12 +245,15 @@ function printSummary(results: Result[]) {
 }
 
 async function cmdContribute() {
-  const evalId = positionals[1];
-  if (!evalId) throw new Error('usage: evalnet contribute <eval>');
+  if (!positionals[1]) throw new Error('usage: evalnet contribute <eval>[@version]');
+  const { id: evalId, version } = parseEvalRef(positionals[1]);
   const registry = await loadRegistry(registryDir);
   const project = await loadProject(projectDir);
   const evalLoaded = registry.evals.get(evalId);
   if (!evalLoaded) throw new Error(`unknown eval "${evalId}"`);
+  if (version !== undefined && version !== evalLoaded.def.version) {
+    throw new Error(`the registry has ${evalId}@${evalLoaded.def.version}, not @${version}: results can only be added to the current version`);
+  }
   const d = evalLoaded.def;
   if (d.status !== 'open' && !opts.force) throw new Error(`eval ${evalId} is ${d.status} (use --force to run anyway)`);
   const wanted = opts.candidate ?? d.candidates;

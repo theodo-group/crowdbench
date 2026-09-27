@@ -141,7 +141,7 @@ Rules that make a case trustworthy:
 ```
 evalnet list                       # open evals, which ones I have cases for, missing trials
 evalnet check invoices-endpoint    # once per case
-evalnet contribute add-api-endpoint [--trials N] [--candidate X]
+evalnet contribute add-api-endpoint[@version] [--trials N] [--candidate X]
 evalnet serve                      # look at results locally
 git -C $REGISTRY add results && git commit && git push     # publish (MVP)
 ```
