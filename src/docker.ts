@@ -7,30 +7,33 @@ export const IN_CONTAINER = process.env.EVALNET_IN_CONTAINER === '1';
 
 const PATH_FLAGS = ['--registry', '--project', '--sandbox'];
 
-/** CLI args for the containerized CLI: host paths are replaced by the mounts. */
-export function containerArgs(argv: string[]): string[] {
+/** CLI args for the containerized CLI: the resolved project and registry replace whatever paths were given. */
+export function containerArgs(argv: string[], projectDir: string, registryDir: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (PATH_FLAGS.includes(arg)) i++; // drop the flag and its value
     else if (!PATH_FLAGS.some((f) => arg.startsWith(`${f}=`))) out.push(arg);
   }
-  return [...out, '--sandbox', 'docker'];
+  return [...out, '--project', projectDir, '--registry', registryDir, '--sandbox', 'docker'];
 }
 
 export function dockerRunArgs(opts: { projectDir: string; registryDir: string; argv: string[]; tty: boolean }): string[] {
   const image = process.env.EVALNET_IMAGE ?? 'eval-net:latest';
+  const local = join(opts.projectDir, '.evalnet', 'local');
   return [
     'run', '--rm', '-i',
     '--init', // node is not PID 1, so Ctrl+C reaches it
     ...(opts.tty ? ['-t'] : []),
+    // Mounted at their host paths, so every path the CLI prints can be opened on the host.
     // The project is read-only (only `git archive` reads it), except local runs and checks.
-    '-v', `${opts.projectDir}:/project:ro`,
-    '-v', `${join(opts.projectDir, '.evalnet', 'local')}:/project/.evalnet/local`,
-    '-v', `${opts.registryDir}:/registry`,
+    '-v', `${opts.projectDir}:${opts.projectDir}:ro`,
+    '-v', `${local}:${local}`,
+    '-v', `${opts.registryDir}:${opts.registryDir}`,
+    '-w', opts.projectDir,
     '-e', 'ANTHROPIC_API_KEY', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'EVALNET_CONTRIBUTOR',
     image,
-    ...containerArgs(opts.argv),
+    ...containerArgs(opts.argv, opts.projectDir, opts.registryDir),
   ];
 }
 

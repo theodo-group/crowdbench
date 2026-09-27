@@ -37,16 +37,16 @@ describe('sandbox choice', () => {
 });
 
 describe('docker mode', () => {
-  it('replaces host paths and the sandbox flag in the forwarded args', () => {
-    expect(containerArgs(['run', '--case', 'x', '--registry', '/h/reg', '--project=/h/p', '--sandbox', 'docker'])).toEqual([
-      'run', '--case', 'x', '--sandbox', 'docker',
+  it('forwards the resolved paths instead of the given ones', () => {
+    expect(containerArgs(['run', '--case', 'x', '--registry', '../reg', '--project=.', '--sandbox', 'docker'], '/h/p', '/h/reg')).toEqual([
+      'run', '--case', 'x', '--project', '/h/p', '--registry', '/h/reg', '--sandbox', 'docker',
     ]);
   });
 
-  it('mounts the project read-only and the registry read-write', () => {
+  it('mounts the project read-only and the registry read-write, at their host paths', () => {
     const args = dockerRunArgs({ projectDir: '/h/p', registryDir: '/h/reg', argv: ['check', '--all'], tty: false });
-    expect(args).toEqual(expect.arrayContaining(['/h/p:/project:ro', '/h/p/.evalnet/local:/project/.evalnet/local', '/h/reg:/registry']));
-    expect(args.slice(-4)).toEqual(['check', '--all', '--sandbox', 'docker']);
+    expect(args).toEqual(expect.arrayContaining(['/h/p:/h/p:ro', '/h/p/.evalnet/local:/h/p/.evalnet/local', '/h/reg:/h/reg']));
+    expect(args.slice(-8)).toEqual(['check', '--all', '--project', '/h/p', '--registry', '/h/reg', '--sandbox', 'docker']);
     expect(args).not.toContain('-t');
   });
 });

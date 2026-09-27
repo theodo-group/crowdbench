@@ -186,7 +186,8 @@ There is no default and no environment variable.
   Still a research preview upstream (0.0.x, pinned).
 - **`docker`**: the whole CLI invocation re-runs in the eval-net image,
   which is then the boundary: project mounted read-only (except
-  `.evalnet/local/`), registry read-write, auth from the environment. On
+  `.evalnet/local/`), registry read-write, both at their host paths so printed
+  paths stay usable on the host; auth from the environment. On
   macOS with Colima, the project and registry must be under `$HOME`. Projects
   whose tests need other toolchains extend the image (`FROM eval-net` + their
   runtime) and set `EVALNET_IMAGE`.
