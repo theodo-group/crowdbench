@@ -72,6 +72,10 @@ export function exec(cmd: string, args: string[], opts: ExecOptions = {}): Promi
       if (opts.onLine && pending) opts.onLine(pending);
       resolve({ code, stdout, stderr, timedOut, durationSec: (Date.now() - started) / 1000 });
     });
+    // A child may exit without reading its input: EPIPE is expected, not fatal.
+    child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code !== 'EPIPE') reject(err);
+    });
     child.stdin.end(opts.input ?? '');
   });
 }
