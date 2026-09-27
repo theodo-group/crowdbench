@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -87,6 +88,18 @@ describe('runTrial', () => {
     } finally {
       delete process.env.ANTHROPIC_API_KEY;
     }
+  });
+
+  it('announces the transcript path before anything runs', async () => {
+    const { registry, project } = await setup();
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v1', { 'claude-code': fakeAdapter('nothing') });
+    const events: string[] = [];
+    const { artifactsDir } = await runTrial({
+      registry, project, caseId: 'slugify', candidate, trial: 1, checked: true,
+      log: (msg) => events.push(`log: ${msg}`),
+      onStart: ({ transcriptPath }) => events.push(`start: ${existsSync(transcriptPath) ? transcriptPath : 'missing'}`),
+    });
+    expect(events[0]).toBe(`start: ${join(artifactsDir, 'transcript.jsonl')}`);
   });
 
   it('fails an unsolved task and strips reasons at metrics egress', async () => {

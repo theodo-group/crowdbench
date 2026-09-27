@@ -111,6 +111,8 @@ export interface TrialOptions {
   keepWorkspace?: boolean;
   workRoot?: string;
   log?: (msg: string) => void;
+  /** Called before anything runs, with the transcript the agent streams into (for `tail -F`). */
+  onStart?: (paths: { artifactsDir: string; transcriptPath: string }) => void;
 }
 
 export interface TrialOutcome {
@@ -140,11 +142,14 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   const workDir = join(realTrialDir, 'work');
   const artifactsDir = join(project.localDir, 'runs', runId);
   await mkdir(artifactsDir, { recursive: true });
+  const transcriptPath = join(artifactsDir, 'transcript.jsonl');
+  await writeFile(transcriptPath, ''); // exists from the start, so it can be tailed during setup
+  opts.onStart?.({ artifactsDir, transcriptPath });
   const confined = sandbox.confine([realTrialDir]);
   const ctx = {
     workDir,
     homeDir: join(realTrialDir, 'home'),
-    transcriptPath: join(artifactsDir, 'transcript.jsonl'),
+    transcriptPath,
     exec: confined,
     log,
   };

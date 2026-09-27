@@ -106,6 +106,10 @@ function table(rows: string[][]): string {
 
 const log = (msg: string) => console.error(`  · ${msg}`);
 
+/** First line of every trial: where to follow the agent live. */
+const announce = ({ transcriptPath }: { transcriptPath: string }) =>
+  console.log(`  follow: tail -F ${transcriptPath}`);
+
 function trialsOption(): number | undefined {
   if (opts.trials === undefined) return undefined;
   const n = Number(opts.trials);
@@ -282,7 +286,7 @@ async function cmdContribute() {
   try {
     for (const [i, p] of plan.entries()) {
       console.log(`\n[${i + 1}/${plan.length}] ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
-      const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, sandbox, log });
+      const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, sandbox, log, onStart: announce });
       const path = await writeRegistryResult(registryDir, result);
       printTrial(result, artifactsDir);
       console.log(`    result: ${path}`);
@@ -313,7 +317,7 @@ async function cmdRun() {
     for (let t = 1; t <= n; t++) {
       for (const candidate of candidates) {
         console.log(`\n${opts.case} × ${candidate.def.id} #${t}`);
-        const { result, artifactsDir } = await runTrial({ registry, project, caseId: opts.case, candidate, trial: t, checked, sandbox, keepWorkspace: opts.keep, log });
+        const { result, artifactsDir } = await runTrial({ registry, project, caseId: opts.case, candidate, trial: t, checked, sandbox, keepWorkspace: opts.keep, log, onStart: announce });
         printTrial(result, artifactsDir);
         done.push(result);
       }
