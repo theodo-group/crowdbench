@@ -10,10 +10,10 @@ describe('fsPolicy', () => {
   };
 
   it('hides home and the private dirs, reopens the trial dir and toolchains', () => {
-    expect(fsPolicy(['/tmp/evalnet/run'], opts, '/home/me')).toEqual({
+    expect(fsPolicy(['/tmp/crowdbench/run'], opts, '/home/me')).toEqual({
       denyRead: ['/home/me', '/home/me/project', '/home/me/registry'],
-      allowRead: ['/tmp/evalnet/run', '/home/me/.nvm/versions/node/v22'],
-      allowWrite: ['/tmp/evalnet/run'],
+      allowRead: ['/tmp/crowdbench/run', '/home/me/.nvm/versions/node/v22'],
+      allowWrite: ['/tmp/crowdbench/run'],
       denyWrite: [],
     });
   });
@@ -45,7 +45,7 @@ describe('docker mode', () => {
 
   it('mounts the project read-only and the registry read-write, at their host paths', () => {
     const args = dockerRunArgs({ projectDir: '/h/p', registryDir: '/h/reg', argv: ['check', '--all'], tty: false });
-    expect(args).toEqual(expect.arrayContaining(['/h/p:/h/p:ro', '/h/p/.evalnet/local:/h/p/.evalnet/local', '/h/reg:/h/reg']));
+    expect(args).toEqual(expect.arrayContaining(['/h/p:/h/p:ro', '/h/p/.crowdbench/local:/h/p/.crowdbench/local', '/h/reg:/h/reg']));
     expect(args.slice(-8)).toEqual(['check', '--all', '--project', '/h/p', '--registry', '/h/reg', '--sandbox', 'docker']);
     expect(args).not.toContain('-t');
   });

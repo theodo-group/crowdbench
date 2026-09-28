@@ -20,25 +20,25 @@ import type { Result } from './schema.js';
 import { serve } from './server.js';
 import { candidateStats } from './stats.js';
 
-const USAGE = `evalnet — distributed evals of skills, agents, harnesses and models
+const USAGE = `crowd (short for crowdbench) — CrowdBench, distributed evals of skills, agents, harnesses and models
 
 Usage:
-  evalnet list [--all]                         open evals, my matching cases, missing trials
-  evalnet validate                             validate the registry and the project config
-  evalnet check <case>... | --all              self-check cases (initial fails, reference passes)
-  evalnet contribute <eval>[@version] [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
+  crowd list [--all]                         open evals, my matching cases, missing trials
+  crowd validate                             validate the registry and the project config
+  crowd check <case>... | --all              self-check cases (initial fails, reference passes)
+  crowd contribute <eval>[@version] [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
                                                run the missing trials, write results to the registry
-  evalnet run --case ID --candidate ID [--trials N] [--keep]
-                                               ad-hoc trials; results stay local (.evalnet/local/runs)
-  evalnet serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
+  crowd run --case ID --candidate ID [--trials N] [--keep]
+                                               ad-hoc trials; results stay local (.crowdbench/local/runs)
+  crowd serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
 
 Options:
-  --registry DIR       registry clone (default: $EVALNET_REGISTRY)
-  --project DIR        project with .evalnet/ (default: current directory)
+  --registry DIR       registry clone (default: $CROWDBENCH_REGISTRY)
+  --project DIR        project with .crowdbench/ (default: current directory)
   --sandbox MODE       how check, run and contribute confine the agent and the eval's commands;
                        asked every time if not given:
                          os      OS sandbox (Seatbelt / bubblewrap): API-only network, home unreadable
-                         docker  the eval-net container (needs Docker and the eval-net image)
+                         docker  the CrowdBench container (needs Docker and the CrowdBench image)
                          none    no sandbox: they run as you
 `;
 
@@ -62,9 +62,9 @@ const { values: opts, positionals } = parseArgs({
   },
 });
 
-const registryDir = resolve(opts.registry ?? process.env.EVALNET_REGISTRY ?? process.env.EVALNET_REGISTRY_DIR ?? '/registry');
+const registryDir = resolve(opts.registry ?? process.env.CROWDBENCH_REGISTRY ?? process.env.CROWDBENCH_REGISTRY_DIR ?? '/registry');
 const projectDir = resolve(opts.project ?? process.cwd());
-const hasProject = () => existsSync(join(projectDir, '.evalnet', 'config.yaml'));
+const hasProject = () => existsSync(join(projectDir, '.crowdbench', 'config.yaml'));
 
 /** Trials start from an empty HOME, so the harness can only authenticate from the environment. */
 function requireAuth() {
@@ -149,7 +149,7 @@ async function cmdList() {
     if (!project) continue;
     const cases = casesFor(registry, project, d.id);
     if (cases.length === 0) {
-      console.log('  no local case — add one in .evalnet/cases/ to contribute');
+      console.log('  no local case — add one in .crowdbench/cases/ to contribute');
       continue;
     }
     const candidates = await candidatesOf(registry, d.candidates);
@@ -189,7 +189,7 @@ async function cmdCheck() {
   const registry = await loadRegistry(registryDir);
   const project = await loadProject(projectDir);
   const ids = opts.all ? [...project.cases.keys()] : positionals.slice(1);
-  if (ids.length === 0) throw new Error('usage: evalnet check <case>... | --all');
+  if (ids.length === 0) throw new Error('usage: crowd check <case>... | --all');
   const sandbox = await openSandbox(project);
   if (!sandbox) return;
   try {
@@ -245,7 +245,7 @@ function printSummary(results: Result[]) {
 }
 
 async function cmdContribute() {
-  if (!positionals[1]) throw new Error('usage: evalnet contribute <eval>[@version]');
+  if (!positionals[1]) throw new Error('usage: crowd contribute <eval>[@version]');
   const { id: evalId, version } = parseEvalRef(positionals[1]);
   const registry = await loadRegistry(registryDir);
   const project = await loadProject(projectDir);
@@ -266,7 +266,7 @@ async function cmdContribute() {
   for (const caseId of casesFor(registry, project, evalId)) {
     const checked = await isChecked(project, caseId, evalLoaded.hash);
     if (!checked && !opts['allow-unchecked']) {
-      console.error(`  ! skipping ${caseId}: not checked against this eval version — run \`evalnet check ${caseId}\``);
+      console.error(`  ! skipping ${caseId}: not checked against this eval version — run \`crowd check ${caseId}\``);
       continue;
     }
     for (const candidate of candidates) {
@@ -303,7 +303,7 @@ async function cmdContribute() {
 }
 
 async function cmdRun() {
-  if (!opts.case || !opts.candidate?.length) throw new Error('usage: evalnet run --case ID --candidate ID');
+  if (!opts.case || !opts.candidate?.length) throw new Error('usage: crowd run --case ID --candidate ID');
   requireAuth();
   const registry = await loadRegistry(registryDir);
   const project = await loadProject(projectDir);
@@ -332,7 +332,7 @@ async function cmdRun() {
 }
 
 async function cmdServe() {
-  const port = Number(opts.port ?? process.env.EVALNET_PORT ?? process.env.PORT ?? 4700); // PORT: Cloud Run
+  const port = Number(opts.port ?? process.env.CROWDBENCH_PORT ?? process.env.PORT ?? 4700); // PORT: Cloud Run
   const host = opts.host ?? (IN_CONTAINER ? '0.0.0.0' : '127.0.0.1'); // in the container, docker publishes on 127.0.0.1
   await loadRegistry(registryDir); // fail fast on a bad registry
   serve({ registryDir, projectDir: hasProject() ? projectDir : undefined, port, host });

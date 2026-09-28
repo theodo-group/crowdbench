@@ -1,17 +1,18 @@
 {
-  "name": "eval-net",
+  "name": "crowdbench",
   "version": "0.1.0",
   "description": "Distributed, voluntary evals of skills, agents, harnesses and models",
   "type": "module",
   "private": true,
   "bin": {
-    "evalnet": "dist/cli.js"
+    "crowdbench": "dist/cli.js",
+    "crowd": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "evalnet": "tsx src/cli.ts"
+    "crowd": "tsx src/cli.ts"
   },
   "engines": {
     "node": ">=22"

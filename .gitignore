@@ -1,6 +1,6 @@
 node_modules/
 dist/
-.evalnet/local/
+.crowdbench/local/
 examples/registry/results/*
 !examples/registry/results/.gitkeep
 .demo/

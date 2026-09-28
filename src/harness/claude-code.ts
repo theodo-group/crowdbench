@@ -8,7 +8,7 @@ import { exec } from '../util.js';
 import { copyDir, excludeFromDiff } from '../workspace.js';
 import { type AgentInput, type AgentOutput, emptyUsage, type HarnessAdapter, type TrialContext } from './types.js';
 
-export const CLAUDE_BIN = process.env.EVALNET_CLAUDE_BIN ?? 'claude';
+export const CLAUDE_BIN = process.env.CROWDBENCH_CLAUDE_BIN ?? 'claude';
 
 interface ApiUsage {
   input_tokens?: number;

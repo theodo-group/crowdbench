@@ -139,7 +139,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
   const sandbox = opts.sandbox ?? unconfined();
-  const trialDir = join(opts.workRoot ?? join(tmpdir(), 'evalnet'), runId);
+  const trialDir = join(opts.workRoot ?? join(tmpdir(), 'crowdbench'), runId);
   await mkdir(trialDir, { recursive: true });
   const realTrialDir = await realpath(trialDir); // sandbox rules match real paths (macOS: /var → /private/var)
   const workDir = join(realTrialDir, 'work');
@@ -334,7 +334,7 @@ export async function checkCase(
   }
 
   const scoreAt = async (commit: string, label: string): Promise<number> => {
-    const tmpRoot = join(tmpdir(), 'evalnet', `check-${newRunId()}`);
+    const tmpRoot = join(tmpdir(), 'crowdbench', `check-${newRunId()}`);
     await mkdir(tmpRoot, { recursive: true });
     const root = await realpath(tmpRoot);
     const dir = join(root, 'work');

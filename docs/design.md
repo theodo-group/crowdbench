@@ -1,6 +1,6 @@
-# eval-net — design
+# CrowdBench — design
 
-eval-net measures whether a change to a **skill, agent, harness or model** makes
+CrowdBench measures whether a change to a **skill, agent, harness or model** makes
 coding agents better, using real tasks from real projects, without the eval
 suite ever needing access to those projects.
 
@@ -18,12 +18,12 @@ except what the project allows.
 ```
         REGISTRY (GitHub repo)                          PROJECT (developer laptop, later CI)
  ┌─────────────────────────────────┐         ┌───────────────────────────────────────────┐
- │ evals/*.yaml       open|closed  │──pull──►│ evalnet list        open evals × my cases  │
- │ candidates/**/*.yaml            │         │ evalnet contribute  runs trials in sandbox │
+ │ evals/*.yaml       open|closed  │──pull──►│ crowd list        open evals × my cases  │
+ │ candidates/**/*.yaml            │         │ crowd contribute  runs trials in sandbox │
  │ skills/<name>/<version>/        │         │   ├─ harness adapter (claude-code, …)      │
  │ results/<eval>/<run>.json  ◄────┼──push───│   ├─ evaluators (tests, llm-judge)         │
- │ dashboard (static, client-side) │         │   └─ .evalnet/cases/*.yaml (never pushed)  │
- └─────────────────────────────────┘         │ evalnet serve       local dashboard        │
+ │ dashboard (static, client-side) │         │   └─ .crowdbench/cases/*.yaml (never pushed)  │
+ └─────────────────────────────────┘         │ crowd serve       local dashboard        │
                                              └───────────────────────────────────────────┘
 ```
 
@@ -34,7 +34,7 @@ except what the project allows.
 | **Eval** | registry `evals/<id>.yaml` | A portable task: prompt template, evaluators, candidates to compare, status. |
 | **Candidate** | registry `candidates/[<group>/]<id>.yaml` | What is being measured: harness + model + skills. The thing you swap. |
 | **Skill** | registry `skills/<name>/<version>/` | A versioned skill directory referenced by candidates. |
-| **Case** | project `.evalnet/cases/<id>.yaml` | Binds an eval to this repo: initial commit, expected end state, vars. Private. |
+| **Case** | project `.crowdbench/cases/<id>.yaml` | Binds an eval to this repo: initial commit, expected end state, vars. Private. |
 | **Trial** | — | One execution of (case × candidate). Produces one result. |
 | **Result** | registry `results/<eval>/<run>.json` | Metrics of one trial. Append-only. |
 
@@ -125,7 +125,7 @@ endState:
 
 The case id seen by the registry is `<contributor>/<case id>` plus a **case
 hash** (hash of the case file). The commits, vars and paths never leave the
-machine. The contributor (`.evalnet/config.yaml`) is the project's GitHub
+machine. The contributor (`.crowdbench/config.yaml`) is the project's GitHub
 `owner/repo` in lower case, or any kebab-case name. Case ids never contain `/`,
 so the case is whatever follows the last slash.
 
@@ -136,17 +136,17 @@ Rules that make a case trustworthy:
    remote and no refs pointing to the solution.
 2. **Hidden grading.** Tests that define success are taken from `endState.ref`
    only after the agent has stopped, and they overwrite anything the agent wrote at those paths.
-3. **Self-check.** `evalnet check <case>` runs the evaluators against
+3. **Self-check.** `crowd check <case>` runs the evaluators against
    `initialState` (must fail) and `endState.ref` (must pass). Only cases that
    pass the check can contribute; the result records `caseChecked: true`.
 
 ## The contributor flow (voluntary)
 
 ```
-evalnet list                       # open evals, which ones I have cases for, missing trials
-evalnet check invoices-endpoint    # once per case
-evalnet contribute add-api-endpoint[@version] [--trials N] [--candidate X]
-evalnet serve                      # look at results locally
+crowd list                       # open evals, which ones I have cases for, missing trials
+crowd check invoices-endpoint    # once per case
+crowd contribute add-api-endpoint[@version] [--trials N] [--candidate X]
+crowd serve                      # look at results locally
 git -C $REGISTRY add results && git commit && git push     # publish (MVP)
 ```
 
@@ -156,20 +156,20 @@ exactly the missing trials; `--trials` runs extra ones. There is no locking:
 two contributors running the same thing just produce more samples, which is
 harmless.
 
-Contributors can always run anything ad hoc (`evalnet run --case X
---candidate Y`) with results kept locally (`.evalnet/results/`, gitignored), for
+Contributors can always run anything ad hoc (`crowd run --case X
+--candidate Y`) with results kept locally (`.crowdbench/results/`, gitignored), for
 iterating on a skill before proposing it.
 
 ## Execution
 
 ### Sandbox
 
-eval-net is a plain Node CLI (Node ≥ 22, git, the harness CLI): no container
+CrowdBench is a plain Node CLI (Node ≥ 22, git, the harness CLI): no container
 is required. What runs during a trial is not all trusted the same way:
 
 | Process | Written by | Confined |
 |---|---|---|
-| `git archive`, diff, hidden files, result filtering | eval-net | no |
+| `git archive`, diff, hidden files, result filtering | CrowdBench | no |
 | `case.setup` | the contributor (their own case file) | no |
 | the agent (`bypassPermissions`) | a model, steered by registry skills | **yes** |
 | `command` evaluators | the eval author (registry) | **yes**, and without credentials in their env |
@@ -195,13 +195,13 @@ There is no default and no environment variable.
   Needs ripgrep (macOS), or bubblewrap + socat + ripgrep with unprivileged user
   namespaces (Linux). The CLI probes the sandbox before running anything.
   Still a research preview upstream (0.0.x, pinned).
-- **`docker`**: the whole CLI invocation re-runs in the eval-net image,
+- **`docker`**: the whole CLI invocation re-runs in the CrowdBench image,
   which is then the boundary: project mounted read-only (except
-  `.evalnet/local/`), registry read-write, both at their host paths so printed
+  `.crowdbench/local/`), registry read-write, both at their host paths so printed
   paths stay usable on the host; auth from the environment. On
   macOS with Colima, the project and registry must be under `$HOME`. Projects
-  whose tests need other toolchains extend the image (`FROM eval-net` + their
-  runtime) and set `EVALNET_IMAGE`.
+  whose tests need other toolchains extend the image (`FROM crowdbench:latest` + their
+  runtime) and set `CROWDBENCH_IMAGE`.
 - **`none`**: confined processes run as the contributor, with their files and
   network. For your own evals on your own repo.
 
@@ -334,11 +334,11 @@ The registry is plain files; the dashboard is a **static page that aggregates
 in the browser**. It needs only one input, `index.json` (the concatenation of
 all result files plus evals and candidates). It can be hosted three ways:
 
-1. **`evalnet serve`** (MVP): a small local HTTP server that serves the page and
+1. **`crowd serve`** (MVP): a small local HTTP server that serves the page and
    builds `index.json` from the local registry clone on every request.
-2. **Cloud Run** (deployed): the registry deploys itself. eval-net publishes a
+2. **Cloud Run** (deployed): the registry deploys itself. CrowdBench publishes a
    slim `dashboard` image (Dockerfile stage: `serve` only) to Artifact Registry;
-   on every push to its `main`, eval-net-registry builds `FROM` it with its files
+   on every push to its `main`, crowdbench-registry builds `FROM` it with its files
    copied into `/registry` and deploys to Cloud Run, behind IAP (Google sign-in,
    `@company-domain`). No GitHub credential in GCP, no sync loop: each revision is one
    registry commit. GitHub Actions authenticate with Workload Identity Federation.
@@ -351,7 +351,7 @@ all result files plus evals and candidates). It can be hosted three ways:
 
 - **MVP**: the registry is a local git clone; the contributor commits and
   pushes `results/` (git on the host).
-- **Next**: `evalnet publish` pushes result files through the GitHub API
+- **Next**: `crowd publish` pushes result files through the GitHub API
   (one commit per contribution, `GITHUB_TOKEN`), so the tool doesn't need a
   clone, which is required for CI runners. Contributors without write access
   open a PR from a fork.
@@ -361,14 +361,14 @@ all result files plus evals and candidates). It can be hosted three ways:
 ## CI (later)
 
 A project hosts its own runner in CI with a project-scoped key: a scheduled
-or manual workflow runs `evalnet contribute --all-open` and publishes.
+or manual workflow runs `crowd contribute --all-open` and publishes.
 The judge runs on the project's key too. Still voluntary: the project decides
 what, when and how much to spend (`--max-spend-usd` for the whole run).
 
 ## Repository layout
 
 ```
-eval-net/                    # this repo: the tool
+crowdbench/                    # this repo: the tool
   src/                       # CLI (TypeScript, Node 22)
     cli.ts                   # list | check | run | contribute | serve
     schema.ts                # zod schemas: Eval, Candidate, Case, Result
@@ -378,14 +378,14 @@ eval-net/                    # this repo: the tool
     evaluators/              # command, llm-judge
     runner.ts                # trial lifecycle
     sandbox.ts               # --sandbox os|docker|none: confinement of agent and evaluators
-    docker.ts                # --sandbox docker: re-runs the CLI in the eval-net image
+    docker.ts                # --sandbox docker: re-runs the CLI in the CrowdBench image
     stats.ts                 # aggregation (shared with dashboard)
   dashboard/index.html       # static client-side dashboard
-  bin/evalnet                # host entry point: runs dist/cli.js with the host's Node
+  bin/crowd                # host entry point: runs dist/cli.js with the host's Node
   examples/registry/         # example registry
   examples/project/          # example project with a case
 
-eval-net-registry/           # separate GitHub repo: the data
+crowdbench-registry/           # separate GitHub repo: the data
   evals/  candidates/  skills/  results/
 ```
 
@@ -398,7 +398,7 @@ eval-net-registry/           # separate GitHub repo: the data
 5. `list`, `check`, `run`, `contribute` writing results into the registry clone.
 6. `serve` + client-side dashboard with the metrics above.
 7. Native CLI with a per-command sandbox choice (`os` via sandbox-runtime, `docker`, `none`);
-   the eval-net image (Node + git + Claude Code) backs `--sandbox docker`.
+   the CrowdBench image (Node + git + Claude Code) backs `--sandbox docker`.
 8. Hosted dashboard on Cloud Run behind IAP, deployed by the registry (`deploy/gcp.sh`).
 
 Out of MVP: metering proxy, other harnesses, `publish` via API, signatures,

@@ -47,7 +47,7 @@ export async function buildIndex(registryDir: string, projectDir?: string) {
   const results: object[] = (await loadResults(registryDir)).map((r) => ({ ...r, local: false }));
   const cases: object[] = [];
   const artifacts: string[] = [];
-  if (projectDir && existsSync(join(projectDir, '.evalnet', 'config.yaml'))) {
+  if (projectDir && existsSync(join(projectDir, '.crowdbench', 'config.yaml'))) {
     const project = await loadProject(projectDir);
     const published = new Set(results.map((r: any) => r.runId));
     const runsDir = join(project.localDir, 'runs');
@@ -91,7 +91,7 @@ export function serve(opts: { registryDir: string; projectDir?: string; port: nu
       // Local run artifacts: /runs/<runId>/<file>
       const m = path.match(/^\/runs\/([\w.-]+)\/([\w.-]+)$/);
       if (m && opts.projectDir && ARTIFACTS[m[2]!]) {
-        const file = join(opts.projectDir, '.evalnet', 'local', 'runs', m[1]!, m[2]!);
+        const file = join(opts.projectDir, '.crowdbench', 'local', 'runs', m[1]!, m[2]!);
         if (existsSync(file)) {
           res.writeHead(200, { 'content-type': ARTIFACTS[m[2]!]!, 'cache-control': 'no-store' }).end(await readFile(file));
           return;

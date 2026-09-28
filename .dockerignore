@@ -1,5 +1,5 @@
 node_modules
 dist
 .git
-.evalnet
+.crowdbench
 examples/registry/results

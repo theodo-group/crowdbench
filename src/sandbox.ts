@@ -7,7 +7,7 @@ import { exec, type ExecOptions, type ExecResult, findOnPath } from './util.js';
 /**
  * How untrusted processes (the agent, the eval's command evaluators, the judge) are confined:
  * - os:     OS-level sandbox (Seatbelt on macOS, bubblewrap on Linux) via @anthropic-ai/sandbox-runtime
- * - docker: the whole CLI runs in the eval-net container, which is the boundary
+ * - docker: the whole CLI runs in the CrowdBench container, which is the boundary
  * - none:   processes run as the contributor, with their files and network
  */
 export const SANDBOX_MODES = ['os', 'docker', 'none'] as const;
@@ -90,7 +90,7 @@ export async function createOsSandbox(opts: OsSandboxOptions): Promise<Sandbox> 
     close: () => SandboxManager.reset(),
   };
   // Fail here rather than as a harness_error in every trial (e.g. user namespaces disabled on Linux).
-  const probeDir = await mkdtemp(join(tmpdir(), 'evalnet-probe-'));
+  const probeDir = await mkdtemp(join(tmpdir(), 'crowdbench-probe-'));
   try {
     const r = await sandbox.confine([await realpath(probeDir)])('true', [], { timeoutSec: 60 });
     if (r.code !== 0) {
@@ -126,7 +126,7 @@ export async function toolchainPaths(bins: string[], home = homedir()): Promise<
 
 const DESCRIPTIONS: Record<SandboxMode, string> = {
   os: 'OS sandbox (Seatbelt / bubblewrap): only the API is reachable, your home is unreadable',
-  docker: 'run in the eval-net container (needs Docker and the eval-net image)',
+  docker: 'run in the CrowdBench container (needs Docker and the CrowdBench image)',
   none: 'no sandbox: the agent and the eval\'s commands run as you, with your files and network',
 };
 

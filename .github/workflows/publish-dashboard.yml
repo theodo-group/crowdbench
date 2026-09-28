@@ -1,4 +1,4 @@
-# Publishes the dashboard image that eval-net-registry deploys to Cloud Run (docs/design.md).
+# Publishes the dashboard image that crowdbench-registry deploys to Cloud Run (docs/design.md).
 # A new image goes live on the registry's next deploy (push to its main, or run its Deploy workflow).
 name: Publish dashboard image
 on:

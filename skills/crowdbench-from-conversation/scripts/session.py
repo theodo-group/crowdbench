@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read Claude Code session transcripts to turn a conversation into an eval-net case.
+"""Read Claude Code session transcripts to turn a conversation into a CrowdBench case.
 
 Read-only: never modifies transcripts or the repository. Standard library only.
 
