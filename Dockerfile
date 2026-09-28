@@ -23,6 +23,18 @@ RUN npm install
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
+# Dashboard: `serve` only, no git or Claude Code. The registry deploys it with its data in /registry.
+FROM node:22.14.0-bookworm-slim AS dashboard
+ENV EVALNET_IN_CONTAINER=1 EVALNET_REGISTRY_DIR=/registry
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/dashboard ./dashboard
+USER node
+ENTRYPOINT ["node", "/app/dist/cli.js"]
+CMD ["serve"]
+
 # Runtime: the CLI used by bin/evalnet.
 FROM base AS runtime
 COPY --from=build /app/package.json ./

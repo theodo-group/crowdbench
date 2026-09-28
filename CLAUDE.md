@@ -21,6 +21,8 @@ docker build --target runtime -t eval-net:latest .     # image used by --sandbox
 - `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
 - Dashboard: `bin/evalnet serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
   (`portless alias evalnet 4700`).
+- Hosted dashboard: Cloud Run in GCP `GCP_PROJECT`, behind IAP, deployed by eval-net-registry — see the
+  `hosted-dashboard` project skill (`.claude/skills/hosted-dashboard/`).
 
 ## Code map
 
