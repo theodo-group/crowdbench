@@ -19,7 +19,7 @@ except what the project allows.
         REGISTRY (GitHub repo)                          PROJECT (developer laptop, later CI)
  ┌─────────────────────────────────┐         ┌───────────────────────────────────────────┐
  │ evals/*.yaml       open|closed  │──pull──►│ evalnet list        open evals × my cases  │
- │ candidates/*.yaml               │         │ evalnet contribute  runs trials in sandbox │
+ │ candidates/**/*.yaml            │         │ evalnet contribute  runs trials in sandbox │
  │ skills/<name>/<version>/        │         │   ├─ harness adapter (claude-code, …)      │
  │ results/<eval>/<run>.json  ◄────┼──push───│   ├─ evaluators (tests, llm-judge)         │
  │ dashboard (static, client-side) │         │   └─ .evalnet/cases/*.yaml (never pushed)  │
@@ -32,7 +32,7 @@ except what the project allows.
 | Concept | Lives in | Purpose |
 |---|---|---|
 | **Eval** | registry `evals/<id>.yaml` | A portable task: prompt template, evaluators, candidates to compare, status. |
-| **Candidate** | registry `candidates/<id>.yaml` | What is being measured: harness + model + skills. The thing you swap. |
+| **Candidate** | registry `candidates/[<group>/]<id>.yaml` | What is being measured: harness + model + skills. The thing you swap. |
 | **Skill** | registry `skills/<name>/<version>/` | A versioned skill directory referenced by candidates. |
 | **Case** | project `.evalnet/cases/<id>.yaml` | Binds an eval to this repo: initial commit, expected end state, vars. Private. |
 | **Trial** | — | One execution of (case × candidate). Produces one result. |
@@ -90,6 +90,10 @@ model: sonnet                   # passed to the harness
 skills:
   - api-scaffolder@v2           # → registry skills/api-scaffolder/v2/
 ```
+
+Candidates may be grouped in subdirectories (`candidates/laya/cc-opus-laya-v2.yaml`,
+`candidates/baselines/…`). Folders are only for browsing: evals and results refer to the
+bare id, so ids stay unique across the tree and moving a file changes nothing.
 
 The runner computes a **candidate hash** (adapter + harness version + model +
 args + skill directory contents) at run time and stores it with every result,

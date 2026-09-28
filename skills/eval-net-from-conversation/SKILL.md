@@ -139,8 +139,8 @@ Look at the registry (`$EVALNET_REGISTRY/evals/`, `evalnet list --all`):
   criteria stay in the case. Leave `run` out of command evaluators so they run
   the case's `test`. Ask which candidates to
   compare and which is the baseline. List existing ones in
-  `$EVALNET_REGISTRY/candidates/`, and create candidate files for new skill
-  versions if needed. Start with `status: open`, `version: 1`.
+  `$EVALNET_REGISTRY/candidates/` (subfolders included), and create candidate
+  files for new skill versions if needed, next to the skill's other candidates. Start with `status: open`, `version: 1`.
 
 Never edit an existing eval's prompt, evaluators or threshold without bumping
 its `version`: that would silently mix incomparable results.

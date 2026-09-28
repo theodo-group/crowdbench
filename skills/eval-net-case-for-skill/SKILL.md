@@ -36,7 +36,7 @@ first (`git -C "$EVALNET_REGISTRY" pull --ff-only`) so you see the current evals
 
 ```bash
 ls "$EVALNET_REGISTRY"/skills/*/                           # skills and their versions
-grep -l '<name>@' "$EVALNET_REGISTRY"/candidates/*.yaml    # candidates that use a skill
+grep -rl '<name>@' "$EVALNET_REGISTRY"/candidates/        # candidates that use a skill
 evalnet list --all                                         # evals, their candidates and my coverage
 ```
 

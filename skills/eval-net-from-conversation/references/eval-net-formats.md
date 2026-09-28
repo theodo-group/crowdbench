@@ -75,7 +75,10 @@ specifics in case `vars` and `expected`. Don't make the prompt a bare `{{task}}`
 the eval would have no job of its own. Don't put hints about how to do the job
 well in it either (that's what the candidates' skills are compared on).
 
-## Candidate: `<registry>/candidates/<id>.yaml`
+## Candidate: `<registry>/candidates/[<group>/]<id>.yaml`
+
+Subfolders are only for grouping (e.g. by skill); the id must match the file name and be
+unique across `candidates/`.
 
 ```yaml
 id: cc-sonnet-my-skill-v2

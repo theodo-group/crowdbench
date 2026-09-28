@@ -24,23 +24,35 @@ export interface Registry {
   candidates: Map<string, Loaded<Candidate>>;
 }
 
+/**
+ * Loads every *.yaml in dir, keyed by id (= file name). With `recursive`, subdirectories are
+ * only for grouping: ids stay unique across the whole tree.
+ */
 export async function loadYamlDir<S extends z.ZodTypeAny>(
   dir: string,
   schema: S,
+  { recursive = false } = {},
 ): Promise<Map<string, Loaded<z.infer<S>>>> {
   const out = new Map<string, Loaded<z.infer<S>>>();
+  const seen = new Map<string, string>();
   if (!existsSync(dir)) return out;
-  for (const file of (await readdir(dir)).sort()) {
-    if (!/\.ya?ml$/.test(file)) continue;
-    const raw = await readFile(join(dir, file), 'utf8');
+  const files = (await readdir(dir, { recursive }))
+    .filter((f) => /\.ya?ml$/.test(f))
+    .map((f) => join(dir, f))
+    .sort();
+  for (const path of files) {
+    const raw = await readFile(path, 'utf8');
     const parsed = schema.safeParse(YAML.parse(raw));
     if (!parsed.success) {
-      throw new Error(`${join(dir, file)}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      throw new Error(`${path}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
     }
     const def = parsed.data as z.infer<S> & { id: string };
-    if (basename(file).replace(/\.ya?ml$/, '') !== def.id) {
-      throw new Error(`${join(dir, file)}: id "${def.id}" must match the file name`);
+    if (basename(path).replace(/\.ya?ml$/, '') !== def.id) {
+      throw new Error(`${path}: id "${def.id}" must match the file name`);
     }
+    const other = seen.get(def.id);
+    if (other) throw new Error(`${path}: id "${def.id}" is already defined in ${other}`);
+    seen.set(def.id, path);
     out.set(def.id, { def, hash: sha256(raw).slice(0, 12) });
   }
   return out;
@@ -49,7 +61,7 @@ export async function loadYamlDir<S extends z.ZodTypeAny>(
 export async function loadRegistry(dir: string): Promise<Registry> {
   if (!existsSync(join(dir, 'evals'))) throw new Error(`${dir} is not a registry (no evals/ directory)`);
   const evals = await loadYamlDir(join(dir, 'evals'), EvalDef);
-  const candidates = await loadYamlDir(join(dir, 'candidates'), Candidate);
+  const candidates = await loadYamlDir(join(dir, 'candidates'), Candidate, { recursive: true });
   for (const { def } of evals.values()) {
     for (const c of def.candidates) {
       if (!candidates.has(c)) throw new Error(`eval ${def.id}: unknown candidate "${c}"`);
