@@ -1,6 +1,6 @@
 ---
-name: eval-net-case-for-skill
-description: Take a skill from the eval-net registry, judge whether the current project is a relevant place to measure it, and if so build the project's eval-net case for the eval that compares it, from a task found in the project's history or one it genuinely needs. Use when the user asks to contribute to eval-net, to "evaluate skill X on this project", whether this repo is relevant for an eval-net skill or eval, or to create a case for a registry skill or eval.
+name: crowdbench-case-for-skill
+description: Take a skill from the CrowdBench registry, judge whether the current project is a relevant place to measure it, and if so build the project's CrowdBench case for the eval that compares it, from a task found in the project's history or one it genuinely needs. Use when the user asks to contribute to CrowdBench, to "evaluate skill X on this project", whether this repo is relevant for a CrowdBench skill or eval, or to create a case for a registry skill or eval.
 ---
 
 # Case for a registry skill
@@ -9,21 +9,21 @@ The registry holds skills under test, the candidates that use them and the
 evals that compare those candidates. An eval only measures something once
 projects bind it to real work through **cases**. This skill starts from a
 registry skill, decides honestly whether this project has such work, and
-if it does, turns it into a case. eval-net's design is in `docs/design.md` of
-the eval-net repo.
+if it does, turns it into a case. CrowdBench's design is in `docs/design.md` of
+the CrowdBench repo.
 
 What you produce, only if the project is relevant:
 
 | File | Where | Shared? |
 |---|---|---|
-| Case `.evalnet/cases/<id>.yaml` | this project | Never leaves the machine |
-| `.evalnet/config.yaml` (if missing) | this project | No |
-| Hidden tests or a reference solution, if needed, on a branch `evalnet/<id>` | this project | No |
+| Case `.crowdbench/cases/<id>.yaml` | this project | Never leaves the machine |
+| `.crowdbench/config.yaml` (if missing) | this project | No |
+| Hidden tests or a reference solution, if needed, on a branch `crowdbench/<id>` | this project | No |
 
 This skill never edits the registry: the evals and candidates are given. If no
 eval fits, say so and stop (step 2).
 
-File formats and CLI: [references/eval-net-formats.md](references/eval-net-formats.md).
+File formats and CLI: [references/crowdbench-formats.md](references/crowdbench-formats.md).
 
 Work through the steps in order. Stop at step 3 if the project isn't relevant.
 Show the user the draft (step 6) before writing anything, and ask before
@@ -31,13 +31,13 @@ creating branches or commits in their repo.
 
 ## 1. Get the skill
 
-The registry clone is `$EVALNET_REGISTRY` (ask for its path if unset). Pull it
-first (`git -C "$EVALNET_REGISTRY" pull --ff-only`) so you see the current evals.
+The registry clone is `$CROWDBENCH_REGISTRY` (ask for its path if unset). Pull it
+first (`git -C "$CROWDBENCH_REGISTRY" pull --ff-only`) so you see the current evals.
 
 ```bash
-ls "$EVALNET_REGISTRY"/skills/*/                           # skills and their versions
-grep -rl '<name>@' "$EVALNET_REGISTRY"/candidates/        # candidates that use a skill
-evalnet list --all                                         # evals, their candidates and my coverage
+ls "$CROWDBENCH_REGISTRY"/skills/*/                           # skills and their versions
+grep -rl '<name>@' "$CROWDBENCH_REGISTRY"/candidates/        # candidates that use a skill
+crowd list --all                                         # evals, their candidates and my coverage
 ```
 
 If the user named no skill, list them with one line each (from the `description`
@@ -127,11 +127,11 @@ Nothing the rendered prompt doesn't ask for or clearly imply.
 1. Tests added at `ref` that fail at `initialState` and pass at `ref`: list
    them in `endState.hiddenFiles` and put the command running just those in
    `test`.
-2. No such tests: propose writing them on a branch `evalnet/<case-id>` from
+2. No such tests: propose writing them on a branch `crowdbench/<case-id>` from
    `ref` (ask first), test observable behavior so another correct
    implementation passes too, and use that branch's commit as `endState.ref`.
 3. **Needed-now task**: the reference and its tests don't exist. The user (or
-   you, with them, on `evalnet/<case-id>` from `initialState`) writes the
+   you, with them, on `crowdbench/<case-id>` from `initialState`) writes the
    reference solution and its tests. Do it **without this skill's guidance**
    where you can, or at least say it was used: a reference shaped by the skill
    makes the judge favor it.
@@ -151,17 +151,17 @@ prompt, the two commits with the diff stat, the grading plan (hidden files,
 test command, judge criteria), and the egress level (default `metrics`: only
 numbers leave the machine). Adjust according to their answer, then write:
 
-- `.evalnet/config.yaml` if missing. **Contributor** defaults to the project's GitHub
+- `.crowdbench/config.yaml` if missing. **Contributor** defaults to the project's GitHub
   repository, `owner/repo` from `git remote get-url origin`, lowercased. Ask
-  only when there is no GitHub remote. Add `.evalnet/local/` to `.gitignore`;
-- `.evalnet/cases/<id>.yaml`, with `eval: <eval-id>` (pin `@<version>` only if
+  only when there is no GitHub remote. Add `.crowdbench/local/` to `.gitignore`;
+- `.crowdbench/cases/<id>.yaml`, with `eval: <eval-id>` (pin `@<version>` only if
   the user wants the case tied to this version).
 
 ## 7. Validate
 
 ```bash
-evalnet validate                           # schemas, eval binding, vars
-evalnet check <case-id> --sandbox <mode>   # initial state must fail, reference must pass
+crowd validate                           # schemas, eval binding, vars
+crowd check <case-id> --sandbox <mode>   # initial state must fail, reference must pass
 ```
 
 `--sandbox os|docker|none` is the user's call: ask which mode, never choose it.
@@ -176,10 +176,10 @@ If `check` fails:
   the hidden tests, or a toolchain the sandbox can't reach.
 
 Then tell the user how to contribute, and that it runs every candidate and
-costs money: `evalnet contribute <eval-id> --dry-run` to see the plan, then
+costs money: `crowd contribute <eval-id> --dry-run` to see the plan, then
 without `--dry-run` (with `--sandbox <mode>`), then commit and push `results/`
 in the registry clone. Offer, don't impose, one trial of the baseline first
-(`evalnet run --case <id> --candidate <baseline> --sandbox <mode>`) to confirm
+(`crowd run --case <id> --candidate <baseline> --sandbox <mode>`) to confirm
 the task is solvable and not trivial.
 
 ## Done when
@@ -189,5 +189,5 @@ the task is solvable and not trivial.
 - [ ] every var is filled from the real project, and the rendered prompt leaks nothing from `ref`;
 - [ ] `initialState` and `endState.ref` are full, durable SHAs;
 - [ ] grading can reach `passThreshold`, deterministically where possible;
-- [ ] `evalnet check` passes;
-- [ ] the user knows what's left: commit the case (and any `evalnet/<id>` branch), contribute runs, push results.
+- [ ] `crowd check` passes;
+- [ ] the user knows what's left: commit the case (and any `crowdbench/<id>` branch), contribute runs, push results.

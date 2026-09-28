@@ -1,26 +1,26 @@
 ---
-name: eval-net-from-conversation
-description: Turn a Claude Code conversation (the current one or a past session) into an eval-net case, plus a registry eval if none fits, so the task can be replayed to compare skills, models and harnesses. Use when the user asks to make an eval, benchmark, test case or regression case from "this conversation", "this session", "what we just did", or a task an agent struggled with.
+name: crowdbench-from-conversation
+description: Turn a Claude Code conversation (the current one or a past session) into a CrowdBench case, plus a registry eval if none fits, so the task can be replayed to compare skills, models and harnesses. Use when the user asks to make an eval, benchmark, test case or regression case from "this conversation", "this session", "what we just did", or a task an agent struggled with.
 ---
 
 # Eval from conversation
 
 A finished conversation is a real task with a known good outcome: the starting
 commit, what the developer asked (including the corrections they had to make),
-and the commit they accepted. This skill turns that into an eval-net **case** that any candidate agent
+and the commit they accepted. This skill turns that into a CrowdBench **case** that any candidate agent
 can be replayed against, with grading that doesn't depend on the original
-agent. eval-net's design is in `docs/design.md` of the eval-net repo.
+agent. CrowdBench's design is in `docs/design.md` of the CrowdBench repo.
 
 What you produce:
 
 | File | Where | Shared? |
 |---|---|---|
-| Case `.evalnet/cases/<id>.yaml` | this project | Never leaves the machine |
-| `.evalnet/config.yaml` (if missing) | this project | No |
-| Hidden tests, if needed, on a branch `evalnet/<id>` | this project | No |
+| Case `.crowdbench/cases/<id>.yaml` | this project | Never leaves the machine |
+| `.crowdbench/config.yaml` (if missing) | this project | No |
+| Hidden tests, if needed, on a branch `crowdbench/<id>` | this project | No |
 | Eval `evals/<id>.yaml` (only if no existing eval fits) | registry clone | Yes: every contributor sees it |
 
-File formats and CLI: [references/eval-net-formats.md](references/eval-net-formats.md).
+File formats and CLI: [references/crowdbench-formats.md](references/crowdbench-formats.md).
 
 Work through the steps in order. Show the user the draft (step 6) before
 writing anything, and ask before creating branches or commits in their repo.
@@ -111,7 +111,7 @@ Deterministic checks first, the LLM judge for the rest.
    after the agent finishes, so the agent can't see them or game them. Put the
    command that runs *just those tests* in the case's `test`.
 2. **No such tests**: propose writing them. Create them on a branch
-   `evalnet/<case-id>` started from `ref` (ask first), verify they pass there and
+   `crowdbench/<case-id>` started from `ref` (ask first), verify they pass there and
    fail at `initialState`, and use that branch's commit as `endState.ref`. Test
    observable behavior, not the reference's internal structure: a different
    correct implementation must pass too.
@@ -124,7 +124,7 @@ reliance on files the agent is likely to rename. A flaky test turns the eval int
 
 ## 5. Pick or create the eval
 
-Look at the registry (`$EVALNET_REGISTRY/evals/`, `evalnet list --all`):
+Look at the registry (`$CROWDBENCH_REGISTRY/evals/`, `crowd list --all`):
 
 - **Reuse** an eval whose prompt states the same job with placeholders this
   repo can fill. This is the common case: an eval is a job, cases are the repos
@@ -139,7 +139,7 @@ Look at the registry (`$EVALNET_REGISTRY/evals/`, `evalnet list --all`):
   criteria stay in the case. Leave `run` out of command evaluators so they run
   the case's `test`. Ask which candidates to
   compare and which is the baseline. List existing ones in
-  `$EVALNET_REGISTRY/candidates/` (subfolders included), and create candidate
+  `$CROWDBENCH_REGISTRY/candidates/` (subfolders included), and create candidate
   files for new skill versions if needed, next to the skill's other candidates. Start with `status: open`, `version: 1`.
 
 Never edit an existing eval's prompt, evaluators or threshold without bumping
@@ -152,18 +152,18 @@ stat, the grading plan (hidden files, test command, judge criteria), the eval
 you're reusing or creating, and the egress level (default `metrics`; say what
 it means). Adjust according to their answer, then write:
 
-- `.evalnet/config.yaml` if missing. **Contributor** defaults to the project's GitHub
+- `.crowdbench/config.yaml` if missing. **Contributor** defaults to the project's GitHub
   repository, `owner/repo` from `git remote get-url origin`, lowercased (e.g. `marekkalnik/MarekAI`
   → `marekkalnik/marekai`). Ask only when there is no GitHub remote
-  and `.evalnet/local/` in `.gitignore`;
-- `.evalnet/cases/<id>.yaml`;
+  and `.crowdbench/local/` in `.gitignore`;
+- `.crowdbench/cases/<id>.yaml`;
 - the eval (and candidates) in the registry clone, if created.
 
 ## 7. Validate
 
 ```bash
-evalnet validate            # schemas, eval/candidate references, case vars
-evalnet check <case-id> --sandbox <mode>   # initial state must fail, reference must pass
+crowd validate            # schemas, eval/candidate references, case vars
+crowd check <case-id> --sandbox <mode>   # initial state must fail, reference must pass
 ```
 
 `check` and `run` execute commands from the case and the eval, so they need
@@ -182,7 +182,7 @@ If `check` fails:
   the formats reference).
 
 Offer, don't impose, one real trial to confirm the task is solvable and
-not trivial: `evalnet run --case <id> --candidate <baseline> --sandbox <mode>` (it calls the
+not trivial: `crowd run --case <id> --candidate <baseline> --sandbox <mode>` (it calls the
 model and costs money). A task every candidate aces or fails tells nothing.
 Several runs per candidate are needed before comparing.
 
@@ -191,6 +191,6 @@ Several runs per candidate are needed before comparing.
 - [ ] the task is self-contained, faithful to the conversation, and leaks nothing from `ref`;
 - [ ] `initialState` and `endState.ref` are full, durable SHAs;
 - [ ] grading is deterministic where possible, and `expected` captures the user's corrections without asking for anything the task doesn't;
-- [ ] `evalnet check` passes;
+- [ ] `crowd check` passes;
 - [ ] shared files (eval, candidates) contain nothing project-specific;
 - [ ] the user knows what's left: commit the case, open a registry PR for a new eval, contribute runs.

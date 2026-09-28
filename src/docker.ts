@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Set in the eval-net image: the CLI is already inside the container. */
-export const IN_CONTAINER = process.env.EVALNET_IN_CONTAINER === '1';
+/** Set in the CrowdBench image: the CLI is already inside the container. */
+export const IN_CONTAINER = process.env.CROWDBENCH_IN_CONTAINER === '1';
 
 const PATH_FLAGS = ['--registry', '--project', '--sandbox'];
 
@@ -19,8 +19,8 @@ export function containerArgs(argv: string[], projectDir: string, registryDir: s
 }
 
 export function dockerRunArgs(opts: { projectDir: string; registryDir: string; argv: string[]; tty: boolean }): string[] {
-  const image = process.env.EVALNET_IMAGE ?? 'eval-net:latest';
-  const local = join(opts.projectDir, '.evalnet', 'local');
+  const image = process.env.CROWDBENCH_IMAGE ?? 'crowdbench:latest';
+  const local = join(opts.projectDir, '.crowdbench', 'local');
   return [
     'run', '--rm', '-i',
     '--init', // node is not PID 1, so Ctrl+C reaches it
@@ -31,15 +31,15 @@ export function dockerRunArgs(opts: { projectDir: string; registryDir: string; a
     '-v', `${local}:${local}`,
     '-v', `${opts.registryDir}:${opts.registryDir}`,
     '-w', opts.projectDir,
-    '-e', 'ANTHROPIC_API_KEY', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'EVALNET_CONTRIBUTOR',
+    '-e', 'ANTHROPIC_API_KEY', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'CROWDBENCH_CONTRIBUTOR',
     image,
     ...containerArgs(opts.argv, opts.projectDir, opts.registryDir),
   ];
 }
 
-/** Runs this CLI invocation in the eval-net container; resolves to its exit code. */
+/** Runs this CLI invocation in the CrowdBench container; resolves to its exit code. */
 export function runInDocker(opts: { projectDir: string; registryDir: string; argv: string[] }): Promise<number> {
-  mkdirSync(join(opts.projectDir, '.evalnet', 'local'), { recursive: true });
+  mkdirSync(join(opts.projectDir, '.crowdbench', 'local'), { recursive: true });
   const args = dockerRunArgs({ ...opts, tty: !!process.stdout.isTTY && !!process.stdin.isTTY });
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { stdio: 'inherit' });

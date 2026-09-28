@@ -6,10 +6,10 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 const GIT_ENV = {
   ...process.env,
-  GIT_AUTHOR_NAME: 'evalnet',
-  GIT_AUTHOR_EMAIL: 'evalnet@localhost',
-  GIT_COMMITTER_NAME: 'evalnet',
-  GIT_COMMITTER_EMAIL: 'evalnet@localhost',
+  GIT_AUTHOR_NAME: 'crowdbench',
+  GIT_AUTHOR_EMAIL: 'crowdbench@localhost',
+  GIT_COMMITTER_NAME: 'crowdbench',
+  GIT_COMMITTER_EMAIL: 'crowdbench@localhost',
 };
 
 export async function resolveCommit(repoDir: string, ref: string): Promise<string> {

@@ -25,13 +25,16 @@ export interface CaseCheck {
 }
 
 export async function loadProject(dir: string): Promise<Project> {
-  const configPath = join(dir, '.evalnet', 'config.yaml');
-  if (!existsSync(configPath)) throw new Error(`${configPath} not found — is this an eval-net project?`);
+  const configPath = join(dir, '.crowdbench', 'config.yaml');
+  if (!existsSync(configPath)) {
+    if (existsSync(join(dir, '.evalnet'))) throw new Error(`${dir}/.evalnet/ is from before the rename to CrowdBench: rename it to .crowdbench/`);
+    throw new Error(`${configPath} not found — is this a CrowdBench project?`);
+  }
   const raw = YAML.parse(await readFile(configPath, 'utf8')) ?? {};
-  if (process.env.EVALNET_CONTRIBUTOR) raw.contributor = process.env.EVALNET_CONTRIBUTOR;
+  if (process.env.CROWDBENCH_CONTRIBUTOR) raw.contributor = process.env.CROWDBENCH_CONTRIBUTOR;
   const config = ProjectConfig.parse(raw);
-  const cases = await loadYamlDir(join(dir, '.evalnet', 'cases'), CaseDef);
-  return { dir, config, cases, localDir: join(dir, '.evalnet', 'local') };
+  const cases = await loadYamlDir(join(dir, '.crowdbench', 'cases'), CaseDef);
+  return { dir, config, cases, localDir: join(dir, '.crowdbench', 'local') };
 }
 
 export function parseEvalRef(ref: string): { id: string; version?: number } {

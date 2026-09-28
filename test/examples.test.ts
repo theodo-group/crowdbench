@@ -13,6 +13,6 @@ it('the example registry is valid', async () => {
 });
 
 it('the shareable skills carry the same formats reference', async () => {
-  const read = (skill: string) => readFile(join(ROOT, 'skills', skill, 'references/eval-net-formats.md'), 'utf8');
-  expect(await read('eval-net-case-for-skill')).toBe(await read('eval-net-from-conversation'));
+  const read = (skill: string) => readFile(join(ROOT, 'skills', skill, 'references/crowdbench-formats.md'), 'utf8');
+  expect(await read('crowdbench-case-for-skill')).toBe(await read('crowdbench-from-conversation'));
 });

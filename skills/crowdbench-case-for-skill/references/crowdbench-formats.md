@@ -1,8 +1,8 @@
-# eval-net file formats (quick reference)
+# CrowdBench file formats (quick reference)
 
-Source of truth: `docs/design.md` and `src/schema.ts` in the eval-net repo.
+Source of truth: `docs/design.md` and `src/schema.ts` in the CrowdBench repo.
 
-## Case: `<project>/.evalnet/cases/<id>.yaml` (private, never leaves the project)
+## Case: `<project>/.crowdbench/cases/<id>.yaml` (private, never leaves the project)
 
 ```yaml
 id: invoices-endpoint            # kebab-case, = file name
@@ -28,9 +28,9 @@ Rules enforced by the runner:
 - `hiddenFiles` require `endState.ref`, and every listed path must exist at `ref`;
 - every eval `vars` entry must be provided by the case;
 - a case needs `test` when the eval has a command evaluator without `run`;
-- `evalnet check <case>` must pass: command evaluators fail on `initialState` and pass on `ref`.
+- `crowd check <case>` must pass: command evaluators fail on `initialState` and pass on `ref`.
 
-## Project config: `<project>/.evalnet/config.yaml`
+## Project config: `<project>/.crowdbench/config.yaml`
 
 ```yaml
 contributor: acme/billing        # lowercase GitHub owner/repo (or a kebab-case name); prefix of case ids (acme/billing/<case>)
@@ -40,7 +40,7 @@ sandbox:                         # optional, widens --sandbox os
   allowRead: []                  # toolchains under $HOME, e.g. ~/.cargo
 ```
 
-`.evalnet/local/` (runs, checks) must be gitignored.
+`.crowdbench/local/` (runs, checks) must be gitignored.
 
 ## Eval: `<registry>/evals/<id>.yaml` (shared with every contributor)
 
@@ -87,14 +87,14 @@ model: sonnet
 skills: [my-skill@v2]            # → <registry>/skills/my-skill/v2/SKILL.md
 ```
 
-## CLI (`bin/evalnet`, host-native Node CLI)
+## CLI (`bin/crowd`, host-native Node CLI)
 
 ```bash
-export EVALNET_REGISTRY=~/path/to/registry-clone
-evalnet validate                  # registry + project config + case/eval bindings
-evalnet check <case> --sandbox <mode>     # self-check; required before contributing
-evalnet run --case <case> --candidate <id> [--trials N] --sandbox <mode>   # local only, costs money
-evalnet list                      # coverage of open evals
+export CROWDBENCH_REGISTRY=~/path/to/registry-clone
+crowd validate                  # registry + project config + case/eval bindings
+crowd check <case> --sandbox <mode>     # self-check; required before contributing
+crowd run --case <case> --candidate <id> [--trials N] --sandbox <mode>   # local only, costs money
+crowd list                      # coverage of open evals
 ```
 
 `--sandbox os|docker|none` is the user's choice: never pick it for them. Without
@@ -102,4 +102,4 @@ the flag the CLI asks, and fails when there is no terminal (e.g. run by an
 agent), so ask the user which mode to pass. With `os`, `setup` runs unconfined
 but command evaluators only see the trial dir and toolchains, and reach only
 the API plus `sandbox.allowedDomains`. With `docker`, the image ships Node 22 +
-git only: other toolchains need an image `FROM eval-net:latest` and `EVALNET_IMAGE`.
+git only: other toolchains need an image `FROM crowdbench:latest` and `CROWDBENCH_IMAGE`.

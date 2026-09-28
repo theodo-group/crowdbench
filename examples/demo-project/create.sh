@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates a demo eval-net project: a tiny JS library as a git repo with two commits
+# Creates a demo CrowdBench project: a tiny JS library as a git repo with two commits
 # (task start, reference solution) and a case for the add-string-helper eval.
 #   usage: create.sh <dir> [contributor]
 set -euo pipefail
@@ -30,7 +30,7 @@ test('capitalize', () => {
   assert.equal(capitalize(''), '');
 });
 JS
-printf 'node_modules/\n.evalnet/local/\n' > .gitignore
+printf 'node_modules/\n.crowdbench/local/\n' > .gitignore
 git init -q -b main && git add -A && git commit -q -m "initial"
 INITIAL=$(git rev-parse HEAD)
 
@@ -64,12 +64,12 @@ JS
 git add -A && git commit -q -m "add slugify"
 SOLUTION=$(git rev-parse HEAD)
 
-mkdir -p .evalnet/cases
-cat > .evalnet/config.yaml <<YAML
+mkdir -p .crowdbench/cases
+cat > .crowdbench/config.yaml <<YAML
 contributor: $CONTRIBUTOR
 maxEgress: judgment
 YAML
-cat > .evalnet/cases/slugify.yaml <<YAML
+cat > .crowdbench/cases/slugify.yaml <<YAML
 id: slugify
 eval: add-string-helper
 initialState: $INITIAL
@@ -85,5 +85,5 @@ endState:
   hiddenFiles: [test/slugify.test.js]
 egress: judgment
 YAML
-git add -A && git commit -q -m "evalnet case"
+git add -A && git commit -q -m "crowdbench case"
 echo "demo project created in $DIR (initial $INITIAL, solution $SOLUTION)"

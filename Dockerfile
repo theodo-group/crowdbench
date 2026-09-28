@@ -7,7 +7,7 @@ RUN apt-get update \
 ARG CLAUDE_CODE_VERSION=2.1.283
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
 # Claude Code refuses bypassPermissions as root outside a declared sandbox; we run as node anyway.
-ENV IS_SANDBOX=1 DISABLE_AUTOUPDATER=1 EVALNET_REGISTRY_DIR=/registry EVALNET_IN_CONTAINER=1
+ENV IS_SANDBOX=1 DISABLE_AUTOUPDATER=1 CROWDBENCH_REGISTRY_DIR=/registry CROWDBENCH_IN_CONTAINER=1
 WORKDIR /app
 
 # Dev: source is bind-mounted, deps live in the image.
@@ -25,7 +25,7 @@ RUN npm run build && npm prune --omit=dev
 
 # Dashboard: `serve` only, no git or Claude Code. The registry deploys it with its data in /registry.
 FROM node:22.14.0-bookworm-slim AS dashboard
-ENV EVALNET_IN_CONTAINER=1 EVALNET_REGISTRY_DIR=/registry
+ENV CROWDBENCH_IN_CONTAINER=1 CROWDBENCH_REGISTRY_DIR=/registry
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
@@ -35,7 +35,7 @@ USER node
 ENTRYPOINT ["node", "/app/dist/cli.js"]
 CMD ["serve"]
 
-# Runtime: the CLI used by bin/evalnet.
+# Runtime: the CLI used by bin/crowd.
 FROM base AS runtime
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

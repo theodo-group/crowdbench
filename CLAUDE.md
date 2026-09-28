@@ -1,4 +1,4 @@
-# eval-net
+# CrowdBench
 
 Distributed evals of skills/agents/harnesses/models. Design: `docs/design.md` — keep it in sync with the code.
 
@@ -10,18 +10,18 @@ Container-first: never run `npm`/`node`/tests on the host. Colima must be runnin
 docker compose build dev                               # after dependency / Dockerfile changes
 docker compose run --rm -T dev npm run typecheck
 docker compose run --rm -T dev npm test
-docker build --target runtime -t eval-net:latest .     # image used by --sandbox docker
+docker build --target runtime -t crowdbench:latest .     # image used by --sandbox docker
 ```
 
 - Base image: official `node:22.14.0-bookworm-slim` (pinned) + git + Claude Code (`CLAUDE_CODE_VERSION` build arg). No DHI images.
-- The shipped CLI is host-native (`bin/evalnet` → `dist/cli.js`); development still happens in the container.
+- The shipped CLI is host-native (`bin/crowd` → `dist/cli.js`); development still happens in the container.
 - `check`/`run`/`contribute` need `--sandbox os|docker|none` or ask for it: a conscious choice, never defaulted.
-  `docker` re-runs the invocation in `eval-net:latest` (project read-only except `.evalnet/local/`, registry
+  `docker` re-runs the invocation in `crowdbench:latest` (project read-only except `.crowdbench/local/`, registry
   read-write); its mounts must be under `$HOME` (Colima). Use `.demo/` (gitignored) for manual runs, not /tmp.
 - `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
-- Dashboard: `bin/evalnet serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
-  (`portless alias evalnet 4700`).
-- Hosted dashboard: Cloud Run in GCP `GCP_PROJECT`, behind IAP, deployed by eval-net-registry — see the
+- Dashboard: `bin/crowd serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
+  (`portless alias crowdbench 4700`).
+- Hosted dashboard: Cloud Run in GCP `GCP_PROJECT`, behind IAP, deployed by crowdbench-registry — see the
   `hosted-dashboard` project skill (`.claude/skills/hosted-dashboard/`).
 
 ## Code map
@@ -35,6 +35,6 @@ docker build --target runtime -t eval-net:latest .     # image used by --sandbox
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,
   so it must stay dependency-free (type-only imports).
-- `skills/` — shareable Claude Code skills: `eval-net-from-conversation` (case from a session), `eval-net-case-for-skill` (case for a
-  registry skill, if the project is relevant). Keep their identical `references/eval-net-formats.md` in sync with `src/schema.ts` (a test compares the copies).
+- `skills/` — shareable Claude Code skills: `crowdbench-from-conversation` (case from a session), `crowdbench-case-for-skill` (case for a
+  registry skill, if the project is relevant). Keep their identical `references/crowdbench-formats.md` in sync with `src/schema.ts` (a test compares the copies).
 - Tests use a fake harness (`test/runner.test.ts`); they never call a model.

@@ -5,7 +5,7 @@ import { shOk } from '../src/util.js';
 
 export const ROOT = join(import.meta.dirname, '..');
 
-export async function tempDir(prefix = 'evalnet-test-'): Promise<string> {
+export async function tempDir(prefix = 'crowdbench-test-'): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }
 

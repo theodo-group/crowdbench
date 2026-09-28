@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 if [ ! -f "$ROOT/dist/cli.js" ]; then
-  echo "evalnet: not built — run \`npm ci && npm run build\` in $ROOT" >&2
+  echo "crowd: not built — run \`npm ci && npm run build\` in $ROOT" >&2
   exit 1
 fi
 exec node "$ROOT/dist/cli.js" "$@"

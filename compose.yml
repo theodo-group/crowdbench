@@ -1,4 +1,4 @@
-name: eval-net
+name: crowdbench
 
 services:
   # Development shell: `docker compose run --rm dev npm test`
@@ -15,7 +15,7 @@ services:
       - CLAUDE_CODE_OAUTH_TOKEN
     networks: [devnet]
 
-  # Dashboard over the example registry: https://evalnet.<tld> via portless
+  # Dashboard over the example registry: https://crowdbench.<tld> via portless
   dashboard:
     build:
       context: .
@@ -24,7 +24,7 @@ services:
     volumes:
       - ./examples/registry:/registry:ro
     ports:
-      - "127.0.0.1:${EVALNET_PORT:-4700}:4700"
+      - "127.0.0.1:${CROWDBENCH_PORT:-4700}:4700"
     networks: [devnet]
 
 networks:

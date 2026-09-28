@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>eval-net</title>
+<title>CrowdBench</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -145,7 +145,7 @@
 <body>
 <div class="shell">
   <aside>
-    <div class="brand">eval-net</div>
+    <div class="brand">CrowdBench</div>
     <div class="tag">Does a change to a skill, model or harness make agents better?</div>
     <h2>Evals</h2>
     <nav id="nav"></nav>
@@ -267,7 +267,7 @@
   const TABLES = {};
   const SORT = { runs: { key: 'when', dir: -1 } };
   const CHOSEN = {}; // this visit's column choice, in case localStorage is unavailable
-  const colsKey = (id) => `evalnet.columns.${id}`;
+  const colsKey = (id) => `crowdbench.columns.${id}`;
   function storedCols(id) {
     try { const v = JSON.parse(localStorage.getItem(colsKey(id))); return Array.isArray(v) ? v : null; } catch { return null; }
   }
@@ -423,7 +423,7 @@
         return `<div class="verdict ${v.kind}"><div class="call">${call}</div>
           <div class="claim">${candLink(meta, c.candidate)} passed ${pct(c.successRate)} of its runs, against ${pct(base.successRate)} for the baseline ${candLink(meta, base.candidate)}${c.delta ? ` (${pts(c.delta.successRate)} on the ${plural(c.delta.cases, 'case')} both ran${costNote})` : ''}.</div>
           ${v.caveats.length ? `<ul>${v.caveats.map((x) => `<li>${esc(x[0].toUpperCase() + x.slice(1))}.</li>`).join('')}</ul>` : ''}
-          ${v.kind === 'inconclusive' && meta.status === 'open' ? `<p class="more">More runs would settle it. Projects with a matching case can contribute with:<code class="cmd">evalnet contribute ${esc(meta.id)}</code></p>` : ''}</div>`;
+          ${v.kind === 'inconclusive' && meta.status === 'open' ? `<p class="more">More runs would settle it. Projects with a matching case can contribute with:<code class="cmd">crowd contribute ${esc(meta.id)}</code></p>` : ''}</div>`;
       }).join('');
     } else if (runs.length) {
       verdicts = `<div class="verdict"><div class="call">No baseline set</div><div class="claim">This eval has no baseline candidate, so candidates are listed side by side without a verdict.</div></div>`;
@@ -506,7 +506,7 @@
       ${byCaseTable(meta, s, names)}
       <h2>Runs</h2>
       <p class="lede">Every attempt, newest first. Click one for its score breakdown, changes and transcript.</p>
-      ${runsTable(meta, evalRuns(meta))}` : `<div class="verdict"><div class="call">No runs yet</div><div class="claim">Projects with a matching case can contribute with:<code class="cmd">evalnet contribute ${esc(meta.id)}</code></div></div>`}
+      ${runsTable(meta, evalRuns(meta))}` : `<div class="verdict"><div class="call">No runs yet</div><div class="claim">Projects with a matching case can contribute with:<code class="cmd">crowd contribute ${esc(meta.id)}</code></div></div>`}
       ${tested}`;
   }
 
@@ -582,7 +582,7 @@
       const check = lc.check;
       definition = `
         <h2>Setup</h2>
-        <p class="lede">Defined in this project in <code>.evalnet/cases/${esc(lc.id)}.yaml</code>. These details never leave this machine.</p>
+        <p class="lede">Defined in this project in <code>.crowdbench/cases/${esc(lc.id)}.yaml</code>. These details never leave this machine.</p>
         ${full ? `<div class="panel"><strong>Task as the agent sees it</strong><pre>${highlightPrompt(full.prompt, lc.vars)}</pre></div>` : ''}
         <div class="panel"><dl class="facts">
           <dt>Starts from</dt><dd><code>${esc(lc.initialState)}</code><br><span class="muted">The agent gets this commit's files in a fresh repository, with no history.</span></dd>
@@ -669,7 +669,7 @@
         if (b.type === 'tool_use') {
           const input = b.input ?? {};
           const brief = input.command ?? input.file_path ?? input.skill ?? input.pattern ?? input.description ?? JSON.stringify(input);
-          steps.push(`<li><span class="tool"><strong>${esc(b.name)}</strong> ${esc(String(brief).replace(/^\/tmp\/evalnet\/[^/]+\/work\//, '').slice(0, 300))}</span></li>`);
+          steps.push(`<li><span class="tool"><strong>${esc(b.name)}</strong> ${esc(String(brief).replace(/^\/tmp\/crowdbench\/[^/]+\/work\//, '').slice(0, 300))}</span></li>`);
         }
       }
     }
@@ -712,7 +712,7 @@
       if (r) loadArtifacts(r).catch(() => {});
     } else view.innerHTML = evalPage(meta);
 
-    document.title = `eval-net: ${meta.title}`;
+    document.title = `CrowdBench: ${meta.title}`;
   }
 
   // Delegated, so rows and headers keep working after a table re-renders itself.
@@ -743,7 +743,7 @@
   fetch('./index.json', { cache: 'no-store' })
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
     .then((d) => { data = { cases: [], artifacts: [], ...d }; render(); })
-    .catch((e) => { document.getElementById('view').innerHTML = `<p class="empty">Couldn't load the results (${esc(e.message)}). Check that <code>evalnet serve</code> is running.</p>`; });
+    .catch((e) => { document.getElementById('view').innerHTML = `<p class="empty">Couldn't load the results (${esc(e.message)}). Check that <code>crowd serve</code> is running.</p>`; });
 </script>
 </body>
 </html>
