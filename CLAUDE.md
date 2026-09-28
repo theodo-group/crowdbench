@@ -21,6 +21,8 @@ docker build --target runtime -t eval-net:latest .     # image used by --sandbox
 - `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
 - Dashboard: `bin/evalnet serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
   (`portless alias evalnet 4700`).
+- Hosted dashboard: Cloud Run in GCP `GCP_PROJECT`, behind IAP, deployed by eval-net-registry — see the
+  `hosted-dashboard` project skill (`.claude/skills/hosted-dashboard/`).
 
 ## Code map
 
@@ -33,5 +35,6 @@ docker build --target runtime -t eval-net:latest .     # image used by --sandbox
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,
   so it must stay dependency-free (type-only imports).
-- `skills/eval-from-conversation/` — shareable Claude Code skill; keep `references/eval-net-formats.md` in sync with `src/schema.ts`.
+- `skills/` — shareable Claude Code skills: `eval-net-from-conversation` (case from a session), `eval-net-case-for-skill` (case for a
+  registry skill, if the project is relevant). Keep their identical `references/eval-net-formats.md` in sync with `src/schema.ts` (a test compares the copies).
 - Tests use a fake harness (`test/runner.test.ts`); they never call a model.

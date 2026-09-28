@@ -1,5 +1,5 @@
 ---
-name: eval-from-conversation
+name: eval-net-from-conversation
 description: Turn a Claude Code conversation (the current one or a past session) into an eval-net case, plus a registry eval if none fits, so the task can be replayed to compare skills, models and harnesses. Use when the user asks to make an eval, benchmark, test case or regression case from "this conversation", "this session", "what we just did", or a task an agent struggled with.
 ---
 

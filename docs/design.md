@@ -332,8 +332,13 @@ all result files plus evals and candidates). It can be hosted three ways:
 
 1. **`evalnet serve`** (MVP): a small local HTTP server that serves the page and
    builds `index.json` from the local registry clone on every request.
-2. **Cloud Run**: the same image and command, cloning the registry at startup and
-   pulling periodically; behind IAP for Google sign-in restricted to the org.
+2. **Cloud Run** (deployed): the registry deploys itself. eval-net publishes a
+   slim `dashboard` image (Dockerfile stage: `serve` only) to Artifact Registry;
+   on every push to its `main`, eval-net-registry builds `FROM` it with its files
+   copied into `/registry` and deploys to Cloud Run, behind IAP (Google sign-in,
+   `@company-domain`). No GitHub credential in GCP, no sync loop: each revision is one
+   registry commit. GitHub Actions authenticate with Workload Identity Federation.
+   Setup: `deploy/gcp.sh`.
 3. **GitHub Pages / Actions**: an Action builds `index.json` on push to
    `results/` and publishes the page (only if the registry may be public, or
    with Pages access control on a private repo).
@@ -390,9 +395,10 @@ eval-net-registry/           # separate GitHub repo: the data
 6. `serve` + client-side dashboard with the metrics above.
 7. Native CLI with a per-command sandbox choice (`os` via sandbox-runtime, `docker`, `none`);
    the eval-net image (Node + git + Claude Code) backs `--sandbox docker`.
+8. Hosted dashboard on Cloud Run behind IAP, deployed by the registry (`deploy/gcp.sh`).
 
 Out of MVP: metering proxy, other harnesses, `publish` via API, signatures,
-Cloud Run / Pages deployment, CI runner.
+Pages deployment, CI runner.
 
 ## Open questions
 

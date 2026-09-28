@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { shOk } from '../src/util.js';
-import { collectDiff, injectFiles, markStart, prepareWorkspace, resolveCommit } from '../src/workspace.js';
+import { collectDiff, excludeFromDiff, injectFiles, markStart, prepareWorkspace, resolveCommit } from '../src/workspace.js';
 import { demoProject, tempDir } from './helpers.js';
 
 describe('workspace', async () => {
@@ -19,6 +19,26 @@ describe('workspace', async () => {
     const log = await shOk('git log --all --oneline', { cwd: work });
     expect(log.trim().split('\n')).toHaveLength(1);
     expect(await shOk('git remote', { cwd: work })).toBe('');
+  });
+
+  it("ignores the user's git template (no hooks, info/ created when needed)", async () => {
+    const project = await demoProject();
+    const dir = await tempDir();
+    await mkdir(join(dir, 'template/hooks'), { recursive: true });
+    await writeFile(join(dir, 'template/hooks/post-commit'), '#!/bin/sh\n', { mode: 0o755 });
+    await writeFile(join(dir, 'gitconfig'), `[init]\n\ttemplateDir = ${join(dir, 'template')}\n`);
+    const previous = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig');
+    try {
+      const work = join(dir, 'work');
+      await prepareWorkspace(project, await resolveCommit(project, 'HEAD~2'), work);
+      expect(existsSync(join(work, '.git/hooks/post-commit'))).toBe(false);
+      await excludeFromDiff(work, ['.claude/']);
+      expect(await readFile(join(work, '.git/info/exclude'), 'utf8')).toContain('.claude/');
+    } finally {
+      if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = previous;
+    }
   });
 
   it('diffs agent changes (incl. new files and commits) and injects hidden files', async () => {

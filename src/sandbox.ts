@@ -80,9 +80,11 @@ export async function createOsSandbox(opts: OsSandboxOptions): Promise<Sandbox> 
       const filesystem = fsPolicy(dirs, opts);
       return async (cmd, args, execOpts = {}) => {
         const tmp = join(dirs[0]!, 'tmp');
-        await mkdir(tmp, { recursive: true });
+        await mkdir(tmp, { recursive: true, mode: 0o700 });
         const { argv } = await SandboxManager.wrapWithSandboxArgv([cmd, ...args].map(quote).join(' '), undefined, { filesystem });
-        return exec(argv[0]!, argv.slice(1), { ...execOpts, env: { ...(execOpts.env ?? process.env), TMPDIR: tmp } });
+        // Claude Code keeps its own temp dir (e.g. for Bash tool output) under /tmp unless told otherwise.
+        const env = { ...(execOpts.env ?? process.env), TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp };
+        return exec(argv[0]!, argv.slice(1), { ...execOpts, env });
       };
     },
     close: () => SandboxManager.reset(),

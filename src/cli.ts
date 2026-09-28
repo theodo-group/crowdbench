@@ -332,7 +332,7 @@ async function cmdRun() {
 }
 
 async function cmdServe() {
-  const port = Number(opts.port ?? process.env.EVALNET_PORT ?? 4700);
+  const port = Number(opts.port ?? process.env.EVALNET_PORT ?? process.env.PORT ?? 4700); // PORT: Cloud Run
   const host = opts.host ?? (IN_CONTAINER ? '0.0.0.0' : '127.0.0.1'); // in the container, docker publishes on 127.0.0.1
   await loadRegistry(registryDir); // fail fast on a bad registry
   serve({ registryDir, projectDir: hasProject() ? projectDir : undefined, port, host });
