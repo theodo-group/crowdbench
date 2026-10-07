@@ -173,7 +173,7 @@ is required. What runs during a trial is not all trusted the same way:
 | Process | Written by | Confined |
 |---|---|---|
 | `git archive`, diff, checks injection, result filtering | CrowdBench | no |
-| `case.setup` | the contributor (their own case file) | no |
+| `case.setup` | the contributor (their own case file) | no; in `docker` it runs in the container, so what it builds matches the trial's OS |
 | the agent (`bypassPermissions`) | a model, steered by registry skills | **yes** |
 | `command` evaluators | the eval author (registry) | **yes**, and without credentials in their env |
 | `llm-judge` | a model with no tools | **yes** |
@@ -189,7 +189,7 @@ There is no default and no environment variable.
   own sandbox). Each confined process:
   - reads and writes only its trial dir (workspace, fresh `HOME`, `TMPDIR`);
   - cannot read the contributor's `$HOME`, the project (reference solutions,
-    hidden files) or the registry, except toolchains: node's prefix, the
+    checks) or the registry, except toolchains: node's prefix, the
     harness binary, `PATH` entries under `$HOME`, and the project config's
     `sandbox.allowRead`;
   - reaches only `api.anthropic.com` plus the project config's
@@ -198,12 +198,20 @@ There is no default and no environment variable.
   Needs ripgrep (macOS), or bubblewrap + socat + ripgrep with unprivileged user
   namespaces (Linux). The CLI probes the sandbox before running anything.
   Still a research preview upstream (0.0.x, pinned).
-- **`docker`**: the whole CLI invocation re-runs in the CrowdBench image,
-  which is then the boundary: project mounted read-only (except
-  `.crowdbench/local/`), registry read-write, both at their host paths so printed
-  paths stay usable on the host; auth from the environment. On
-  macOS with Colima, the project and registry must be under `$HOME`. Projects
-  whose tests need other toolchains extend the image (`FROM crowdbench:latest` + their
+- **`docker`**: CrowdBench stays on the host; each confined process (`setup`, the
+  agent, a `command` evaluator, the judge) runs in its own `docker run` of the
+  CrowdBench image, started as the contributor's uid. The container mounts the
+  trial directory, at its host path, and nothing else: the project, its
+  `.crowdbench/` (cases, checks, `expected`), its git history and the registry are
+  not there to read. Trial directories are created in
+  `<project>/.crowdbench/local/work/` (gitignored), since Colima only shares
+  `$HOME` on macOS. The environment is rebuilt from scratch: only `ANTHROPIC_*`,
+  `CLAUDE_*` and `DISABLE_AUTOUPDATER` variables are forwarded, by name so the
+  secrets never appear in `ps`; `command` evaluators and `setup` get none of the
+  credentials. The network is open (a package registry is reachable for
+  `npm ci`). A run that times out has its container removed. The harness version
+  recorded in the candidate hash is the one inside the image. Projects whose
+  tests need other toolchains extend the image (`FROM crowdbench:latest` + their
   runtime) and set `CROWDBENCH_IMAGE`.
 - **`none`**: confined processes run as the contributor, with their files and
   network. For your own evals on your own repo.
@@ -381,7 +389,7 @@ crowdbench/                    # this repo: the tool
     evaluators/              # command, llm-judge
     runner.ts                # trial lifecycle
     sandbox.ts               # --sandbox os|docker|none: confinement of agent and evaluators
-    docker.ts                # --sandbox docker: re-runs the CLI in the CrowdBench image
+    docker.ts                # --sandbox docker: one CrowdBench container per confined command
     stats.ts                 # aggregation (shared with dashboard)
   dashboard/index.html       # static client-side dashboard
   bin/crowd                # host entry point: runs dist/cli.js with the host's Node

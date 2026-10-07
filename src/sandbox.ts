@@ -7,7 +7,7 @@ import { exec, type ExecOptions, type ExecResult, findOnPath } from './util.js';
 /**
  * How untrusted processes (the agent, the eval's command evaluators, the judge) are confined:
  * - os:     OS-level sandbox (Seatbelt on macOS, bubblewrap on Linux) via @anthropic-ai/sandbox-runtime
- * - docker: the whole CLI runs in the CrowdBench container, which is the boundary
+ * - docker: each process runs in its own CrowdBench container that sees only the trial dir
  * - none:   processes run as the contributor, with their files and network
  */
 export const SANDBOX_MODES = ['os', 'docker', 'none'] as const;
@@ -17,12 +17,18 @@ export type Exec = (cmd: string, args: string[], opts?: ExecOptions) => Promise<
 
 export interface Sandbox {
   mode: SandboxMode;
+  /** Where trial directories go, when the default temp dir is not visible to the sandbox (docker). */
+  workRoot?: string;
+  /** Runs the case's setup commands in `dirs`, with the network but without credentials. Default: as the contributor. */
+  setup?(dirs: string[]): Exec;
+  /** Runs a tool in the sandbox's own environment, with no trial dir (version probes). Default: as the contributor. */
+  probe?: Exec;
   /** An exec whose processes may only read and write `dirs` (plus toolchains). The first dir also hosts TMPDIR. */
   confine(dirs: string[]): Exec;
   close(): Promise<void>;
 }
 
-/** No confinement: `none`, or `docker` once inside the container. */
+/** No confinement. */
 export const unconfined = (mode: SandboxMode = 'none'): Sandbox => ({ mode, confine: () => exec, close: async () => {} });
 
 /** Only the Anthropic API: the harness and the judge need nothing else. */
@@ -126,7 +132,7 @@ export async function toolchainPaths(bins: string[], home = homedir()): Promise<
 
 const DESCRIPTIONS: Record<SandboxMode, string> = {
   os: 'OS sandbox (Seatbelt / bubblewrap): only the API is reachable, your home is unreadable',
-  docker: 'run in the CrowdBench container (needs Docker and the CrowdBench image)',
+  docker: 'each command in its own CrowdBench container that sees only the trial dir (needs Docker and the image)',
   none: 'no sandbox: the agent and the eval\'s commands run as you, with your files and network',
 };
 

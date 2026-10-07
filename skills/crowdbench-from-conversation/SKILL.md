@@ -173,10 +173,6 @@ crowd check <case-id> --sandbox <mode>   # initial state must fail, reference mu
 `--sandbox os|docker|none`. That is the user's call: ask which mode, never
 choose it yourself. Without the flag the CLI prompts, which fails with no terminal.
 
-With `--sandbox docker`, if `check` says the case is unknown right after you
-wrote it, re-run it: the container's view of the project mount can lag a few
-seconds behind.
-
 If `check` fails:
 - *initial state already passes*: the tests don't cover the change. Tighten them.
 - *reference fails*: wrong `ref`, missing `setup` (dependencies), a test command

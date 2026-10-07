@@ -32,7 +32,7 @@ time: pass `--sandbox os|docker|none`, or answer the prompt.
 | Mode | Needs | Confinement |
 |---|---|---|
 | `os` | macOS: `brew install ripgrep`; Linux: `bubblewrap socat ripgrep` | OS sandbox ([sandbox-runtime](https://github.com/anthropics/sandbox-runtime)): only the trial dir is readable/writable, your home is hidden, network limited to the Anthropic API |
-| `docker` | Docker (Colima on macOS) and `docker build --target runtime -t crowdbench:latest .` | the whole command runs in the CrowdBench container |
+| `docker` | Docker (Colima on macOS) and `docker build --target runtime -t crowdbench:latest .` | each command (setup, agent, evals) runs in its own CrowdBench container that sees only the trial directory: not your project, its `.crowdbench/` or its git history |
 | `none` | nothing | none: the agent and the eval's commands run as you |
 
 With `os`, widen access for your project's toolchain in `.crowdbench/config.yaml`:
@@ -99,4 +99,4 @@ examples/demo-project/create.sh "$PWD/.demo/demo-project" demo
 cd .demo/demo-project && CROWDBENCH_REGISTRY=../registry ../../bin/crowd list
 ```
 
-With `--sandbox docker` on macOS, the project and registry must be under `$HOME`: Colima only mounts the home directory.
+With `--sandbox docker` on macOS, the project must be under `$HOME` (trial directories are created in its `.crowdbench/local/work/`): Colima only mounts the home directory.

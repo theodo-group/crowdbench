@@ -103,5 +103,6 @@ crowd list                      # coverage of open evals
 the flag the CLI asks, and fails when there is no terminal (e.g. run by an
 agent), so ask the user which mode to pass. With `os`, `setup` runs unconfined
 but command evaluators only see the trial dir and toolchains, and reach only
-the API plus `sandbox.allowedDomains`. With `docker`, the image ships Node 22 +
-git only: other toolchains need an image `FROM crowdbench:latest` and `CROWDBENCH_IMAGE`.
+the API plus `sandbox.allowedDomains`. With `docker`, every command, `setup` included,
+runs in its own container that sees only the trial dir (not the project, `.crowdbench/` or git history); the image ships
+Node 22 + git + Claude Code only: other toolchains need an image `FROM crowdbench:latest` and `CROWDBENCH_IMAGE`.

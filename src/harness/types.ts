@@ -33,7 +33,8 @@ export interface AgentOutput {
 
 export interface HarnessAdapter {
   name: string;
-  version(): Promise<string>;
+  /** Version of the harness as `exec` (the sandbox's environment) runs it. */
+  version(exec?: Exec): Promise<string>;
   installSkills(skills: ResolvedSkill[], ctx: TrialContext): Promise<void>;
   run(input: AgentInput, ctx: TrialContext): Promise<AgentOutput>;
 }

@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { IN_CONTAINER, runInDocker } from './docker.js';
+import { createDockerSandbox, IN_CONTAINER } from './docker.js';
 import { CLAUDE_BIN } from './harness/claude-code.js';
 import { isChecked, loadProject, parseEvalRef, type Project, writeCheck } from './project.js';
 import { loadRegistry, loadResults, type Registry, writeRegistryResult } from './registry.js';
@@ -38,7 +38,7 @@ Options:
   --sandbox MODE       how check, run and contribute confine the agent and the eval's commands;
                        asked every time if not given:
                          os      OS sandbox (Seatbelt / bubblewrap): API-only network, home unreadable
-                         docker  the CrowdBench container (needs Docker and the CrowdBench image)
+                         docker  one CrowdBench container per command, seeing only the trial dir (needs Docker + the image)
                          none    no sandbox: they run as you
 `;
 
@@ -72,23 +72,16 @@ function requireAuth() {
   throw new Error('no credentials: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in your shell');
 }
 
-/**
- * Asks for (or reads) the sandbox mode. `docker` outside the container re-runs this
- * whole invocation in it and returns undefined: the caller must stop.
- */
-async function openSandbox(project: Project | undefined): Promise<Sandbox | undefined> {
+/** Asks for (or reads) the sandbox mode, and sets it up. */
+async function openSandbox(project: Project): Promise<Sandbox> {
   const mode = await chooseSandbox(opts.sandbox);
-  if (mode === 'docker') {
-    if (IN_CONTAINER) return unconfined('docker');
-    process.exitCode = await runInDocker({ projectDir, registryDir, argv: process.argv.slice(2) });
-    return undefined;
-  }
   if (mode === 'none') return unconfined('none');
-  if (IN_CONTAINER) throw new Error('--sandbox os does not run inside the container: use --sandbox docker');
+  if (IN_CONTAINER) throw new Error('--sandbox os|docker need Docker or the OS sandbox: run crowd on the host, not in the container');
+  if (mode === 'docker') return createDockerSandbox({ workRoot: join(project.localDir, 'work') });
   return createOsSandbox({
     privateDirs: [projectDir, registryDir],
-    allowedDomains: project?.config.sandbox.allowedDomains ?? [],
-    readPaths: [...(await toolchainPaths([CLAUDE_BIN])), ...(project?.config.sandbox.allowRead ?? [])],
+    allowedDomains: project.config.sandbox.allowedDomains,
+    readPaths: [...(await toolchainPaths([CLAUDE_BIN])), ...project.config.sandbox.allowRead],
   });
 }
 
@@ -117,8 +110,9 @@ function trialsOption(): number | undefined {
   return n;
 }
 
-async function candidatesOf(registry: Registry, ids: string[]): Promise<ResolvedCandidate[]> {
-  return Promise.all(ids.map((id) => resolveCandidate(registry, id)));
+/** Candidates as the sandbox runs them: the harness version is the one inside it (docker), not the host's. */
+async function candidatesOf(registry: Registry, ids: string[], sandbox?: Sandbox): Promise<ResolvedCandidate[]> {
+  return Promise.all(ids.map((id) => resolveCandidate(registry, id, undefined, sandbox?.probe)));
 }
 
 /** Local cases bound to an eval; broken bindings are reported and skipped. */
@@ -191,7 +185,6 @@ async function cmdCheck() {
   const ids = opts.all ? [...project.cases.keys()] : positionals.slice(1);
   if (ids.length === 0) throw new Error('usage: crowd check <case>... | --all');
   const sandbox = await openSandbox(project);
-  if (!sandbox) return;
   try {
     await checkCases(registry, project, ids, sandbox);
   } finally {
@@ -258,7 +251,12 @@ async function cmdContribute() {
   if (d.status !== 'open' && !opts.force) throw new Error(`eval ${evalId} is ${d.status} (use --force to run anyway)`);
   const wanted = opts.candidate ?? d.candidates;
   for (const c of wanted) if (!d.candidates.includes(c)) throw new Error(`${c} is not a candidate of ${evalId}`);
-  const candidates = await candidatesOf(registry, wanted);
+  // Opened before planning: the candidates' hashes carry the harness version as the sandbox runs it. A dry run opens none.
+  const sandbox = opts['dry-run'] ? undefined : await openSandbox(project);
+  const candidates = await candidatesOf(registry, wanted, sandbox).catch(async (err) => {
+    await sandbox?.close();
+    throw err;
+  });
   const results = await loadResults(registryDir);
   const extra = trialsOption();
 
@@ -280,10 +278,11 @@ async function cmdContribute() {
 
   console.log(`${evalId}@${d.version}: ${plan.length} trial(s) to run`);
   for (const p of plan) console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
-  if (opts['dry-run'] || plan.length === 0) return;
+  if (!sandbox || plan.length === 0) {
+    await sandbox?.close();
+    return;
+  }
   requireAuth();
-  const sandbox = await openSandbox(project);
-  if (!sandbox) return;
 
   const done: Result[] = [];
   try {
@@ -311,12 +310,11 @@ async function cmdRun() {
   if (!kase) throw new Error(`unknown case "${opts.case}"`);
   const evalLoaded = evalForCase(registry, kase.def);
   const checked = await isChecked(project, opts.case, evalLoaded.hash);
-  const candidates = await candidatesOf(registry, opts.candidate);
   const n = trialsOption() ?? 1;
   const sandbox = await openSandbox(project);
-  if (!sandbox) return;
   const done: Result[] = [];
   try {
+    const candidates = await candidatesOf(registry, opts.candidate, sandbox);
     for (let t = 1; t <= n; t++) {
       for (const candidate of candidates) {
         console.log(`\n${opts.case} × ${candidate.def.id} #${t}`);

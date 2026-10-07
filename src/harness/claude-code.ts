@@ -180,14 +180,16 @@ export function mapStatus(result: ResultEvent | undefined, timedOut: boolean): A
   return 'harness_error';
 }
 
-let versionPromise: Promise<string> | undefined;
+const versions = new Map<Exec, Promise<string>>();
 
 export const claudeCode: HarnessAdapter = {
   name: 'claude-code',
 
-  version() {
-    versionPromise ??= exec(CLAUDE_BIN, ['--version']).then((r) => r.stdout.trim().split(/\s+/)[0] || 'unknown');
-    return versionPromise;
+  version(run: Exec = exec) {
+    if (!versions.has(run)) {
+      versions.set(run, run(CLAUDE_BIN, ['--version']).then((r) => r.stdout.trim().split(/\s+/)[0] || 'unknown'));
+    }
+    return versions.get(run)!;
   },
 
   async installSkills(skills: ResolvedSkill[], ctx: TrialContext) {

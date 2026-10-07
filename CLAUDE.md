@@ -16,8 +16,9 @@ docker build --target runtime -t crowdbench:latest .     # image used by --sandb
 - Base image: official `node:22.14.0-bookworm-slim` (pinned) + git + Claude Code (`CLAUDE_CODE_VERSION` build arg). No DHI images.
 - The shipped CLI is host-native (`bin/crowd` → `dist/cli.js`); development still happens in the container.
 - `check`/`run`/`contribute` need `--sandbox os|docker|none` or ask for it: a conscious choice, never defaulted.
-  `docker` re-runs the invocation in `crowdbench:latest` (project read-only except `.crowdbench/local/`, registry
-  read-write); its mounts must be under `$HOME` (Colima). Use `.demo/` (gitignored) for manual runs, not /tmp.
+  `docker` runs each command (setup, agent, evaluators, judge) in its own `crowdbench:latest` container that mounts
+  only the trial dir, under `<project>/.crowdbench/local/work/` (so under `$HOME` for Colima); the CLI stays on the host
+  and the project is never mounted. Use `.demo/` (gitignored) for manual runs, not /tmp.
 - `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
 - Dashboard: `bin/crowd serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
   (`portless alias crowdbench 4700`).
@@ -29,7 +30,7 @@ docker build --target runtime -t crowdbench:latest .     # image used by --sandb
 - `src/schema.ts` — zod schemas (Eval, Candidate, Case, ProjectConfig) and the Result type.
 - `src/runner.ts` — trial lifecycle (prepare → setup → agent → diff → inject checks → evaluate), case self-check, egress filtering.
 - `src/sandbox.ts` — sandbox modes; confines the agent, command evaluators and judge (not setup) to the trial dir.
-  `src/docker.ts` — `--sandbox docker` re-exec.
+  `src/docker.ts` — `--sandbox docker`: one container per confined command.
 - `src/workspace.ts` — history-free workspaces via `git archive`, diffs, `.crowdbench/` stripped from workspaces, case checks injected after the agent.
 - `src/harness/` — adapters (`claude-code.ts`); add new harnesses to `ADAPTERS` in `runner.ts`.
 - `src/evaluators/` — `command` and `llm-judge`.

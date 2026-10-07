@@ -1,4 +1,4 @@
-# Base: Node + git + Claude Code. With --sandbox docker, trials run inside this image: it is the sandbox.
+# Base: Node + git + Claude Code. With --sandbox docker, each untrusted command (setup, agent, evaluators) runs in a container of this image.
 FROM node:22.14.0-bookworm-slim AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \

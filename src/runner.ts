@@ -6,7 +6,7 @@ import { claudeCode } from './harness/claude-code.js';
 import { emptyUsage, type HarnessAdapter } from './harness/types.js';
 import { parseEvalRef, type Project } from './project.js';
 import { type Loaded, type Registry, type ResolvedSkill, resolveSkill } from './registry.js';
-import { type Sandbox, unconfined } from './sandbox.js';
+import { type Exec, type Sandbox, unconfined } from './sandbox.js';
 import {
   type CaseDef,
   type Candidate,
@@ -18,7 +18,7 @@ import {
   type Result,
   type TrialStatus,
 } from './schema.js';
-import { newRunId, renderTemplate, sh, shortHash, truncate } from './util.js';
+import { exec, newRunId, renderTemplate, shortHash, truncate } from './util.js';
 import {
   collectDiff,
   injectChecks,
@@ -44,13 +44,15 @@ export async function resolveCandidate(
   registry: Registry,
   id: string,
   adapters: Record<string, HarnessAdapter> = ADAPTERS,
+  /** Where the harness runs (the sandbox's `probe`): its version is part of the candidate hash. */
+  versionExec?: Exec,
 ): Promise<ResolvedCandidate> {
   const loaded = registry.candidates.get(id);
   if (!loaded) throw new Error(`unknown candidate "${id}"`);
   const def = loaded.def;
   const adapter = adapters[def.harness.type];
   if (!adapter) throw new Error(`candidate ${id}: no adapter for harness "${def.harness.type}"`);
-  const harnessVersion = await adapter.version();
+  const harnessVersion = await adapter.version(versionExec);
   const skills = await Promise.all(def.skills.map((s) => resolveSkill(registry.dir, s)));
   const hash = shortHash(
     JSON.stringify({
@@ -139,7 +141,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
   const sandbox = opts.sandbox ?? unconfined();
-  const trialDir = join(opts.workRoot ?? join(tmpdir(), 'crowdbench'), runId);
+  const trialDir = join(opts.workRoot ?? sandbox.workRoot ?? join(tmpdir(), 'crowdbench'), runId);
   await mkdir(trialDir, { recursive: true });
   const realTrialDir = await realpath(trialDir); // sandbox rules match real paths (macOS: /var → /private/var)
   const workDir = join(realTrialDir, 'work');
@@ -179,9 +181,10 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
       const initial = await resolveCommit(project.dir, caseDef.initialState);
       await prepareWorkspace(project.dir, initial, workDir);
       await candidate.adapter.installSkills(candidate.skills, ctx);
+      const setup = sandbox.setup?.([realTrialDir]) ?? exec;
       for (const command of caseDef.setup) {
         log(`setup: ${command}`);
-        const r = await sh(command, { cwd: workDir, timeoutSec: SETUP_TIMEOUT_SEC });
+        const r = await setup('bash', ['-c', command], { cwd: workDir, timeoutSec: SETUP_TIMEOUT_SEC });
         if (r.code !== 0) throw new Error(`setup \`${command}\` failed (${r.code}): ${truncate(r.stderr || r.stdout, 2000)}`);
       }
     } catch (err) {
@@ -331,16 +334,17 @@ export async function checkCase(
   }
 
   const scoreAt = async (commit: string, label: string): Promise<number> => {
-    const tmpRoot = join(tmpdir(), 'crowdbench', `check-${newRunId()}`);
+    const tmpRoot = join(sandbox.workRoot ?? join(tmpdir(), 'crowdbench'), `check-${newRunId()}`);
     await mkdir(tmpRoot, { recursive: true });
     const root = await realpath(tmpRoot);
     const dir = join(root, 'work');
     try {
       log(`${label}: preparing ${commit.slice(0, 10)}`);
       await prepareWorkspace(project.dir, commit, dir);
+      const setup = sandbox.setup?.([root]) ?? exec;
       for (const command of caseDef.setup) {
         log(`${label}: setup: ${command}`);
-        const r = await sh(command, { cwd: dir, timeoutSec: SETUP_TIMEOUT_SEC });
+        const r = await setup('bash', ['-c', command], { cwd: dir, timeoutSec: SETUP_TIMEOUT_SEC });
         if (r.code !== 0) throw new Error(`setup \`${command}\` failed: ${truncate(r.stderr || r.stdout, 2000)}`);
       }
       await injectChecks(project.dir, caseDef.id, dir);
