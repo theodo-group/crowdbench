@@ -17,12 +17,13 @@ export function slugify(text) {
 `;
 
 /** A fake harness: "solves" the task (or not) without calling any model. */
-function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout'): HarnessAdapter {
+function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout', seen?: { crowdbench?: boolean }): HarnessAdapter {
   return {
     name: 'claude-code',
     version: async () => 'fake-1',
     installSkills: async () => {},
     async run(_input, ctx): Promise<AgentOutput> {
+      if (seen) seen.crowdbench = existsSync(join(ctx.workDir, '.crowdbench'));
       if (behavior === 'solve') {
         const file = join(ctx.workDir, 'src/strings.js');
         await writeFile(file, (await readFile(file, 'utf8')) + SOLUTION);
@@ -63,6 +64,20 @@ describe('runTrial', () => {
     expect(result.skillsInvoked).toEqual(['js-conventions']); // only the candidate's own skills
     expect(result.details).toBeUndefined(); // egress judgment: no diff leaves
     expect(await readFile(join(artifactsDir, 'diff.patch'), 'utf8')).toContain('slugify');
+  });
+
+  it('hides .crowdbench from the agent, and grades with the checks as they are on disk', async () => {
+    const { registry, project } = await setup();
+    const seen: { crowdbench?: boolean } = {};
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v2', { 'claude-code': fakeAdapter('solve', seen) });
+    const { result } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+    expect(seen.crowdbench).toBe(false);
+    expect(result.passed).toBe(true);
+
+    // The person working on the case edits the check; the next trial grades against the edit.
+    await writeFile(join(project.dir, '.crowdbench/checks/slugify/slugify.test.js'), 'throw new Error("stricter check");\n');
+    const again = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 2, checked: true });
+    expect(again.result.passed).toBe(false);
   });
 
   it('confines the agent and the evaluators to the trial dir, without credentials for eval commands', async () => {
@@ -131,6 +146,16 @@ describe('runTrial', () => {
     const v2 = await resolveCandidate(registry, 'cc-haiku-js-v2', adapters);
     expect(v1.hash).not.toBe(v2.hash);
     expect(existingTrials([], registry.evals.get('add-string-helper')!, 'acme/slugify', 'cc-haiku-js-v1', v1.hash)).toEqual([]);
+  });
+});
+
+describe('case hash', () => {
+  it('covers the case checks, so edited checks never mix with older results', async () => {
+    const dir = await demoProject('acme');
+    const before = (await loadProject(dir)).cases.get('slugify')!.hash;
+    expect((await loadProject(dir)).cases.get('slugify')!.hash).toBe(before);
+    await writeFile(join(dir, '.crowdbench/checks/slugify/slugify.test.js'), '// edited\n');
+    expect((await loadProject(dir)).cases.get('slugify')!.hash).not.toBe(before);
   });
 });
 

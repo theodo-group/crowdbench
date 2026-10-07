@@ -49,10 +49,19 @@ export function slugify(text) {
     .replace(/^-+|-+$/g, '');
 }
 JS
-cat > test/slugify.test.js <<'JS'
+git add -A && git commit -q -m "add slugify"
+SOLUTION=$(git rev-parse HEAD)
+
+mkdir -p .crowdbench/cases .crowdbench/checks/slugify
+cat > .crowdbench/config.yaml <<YAML
+contributor: $CONTRIBUTOR
+maxEgress: judgment
+YAML
+# The check is visible and editable here; CrowdBench copies it into the workspace only after the agent stops.
+cat > .crowdbench/checks/slugify/slugify.test.js <<'JS'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify } from '../src/strings.js';
+import { slugify } from '../../../src/strings.js';
 
 test('slugify', () => {
   assert.equal(slugify('Hello World'), 'hello-world');
@@ -61,14 +70,6 @@ test('slugify', () => {
   assert.equal(slugify('---'), '');
 });
 JS
-git add -A && git commit -q -m "add slugify"
-SOLUTION=$(git rev-parse HEAD)
-
-mkdir -p .crowdbench/cases
-cat > .crowdbench/config.yaml <<YAML
-contributor: $CONTRIBUTOR
-maxEgress: judgment
-YAML
 cat > .crowdbench/cases/slugify.yaml <<YAML
 id: slugify
 eval: add-string-helper
@@ -79,10 +80,9 @@ vars:
   behavior: >-
     convert a string to a URL slug — lowercase, trim, replace every run of characters
     other than a-z and 0-9 with a single dash, and strip leading/trailing dashes
-test: node --test test/slugify.test.js
+test: node --test .crowdbench/checks/slugify/slugify.test.js
 endState:
   ref: $SOLUTION
-  hiddenFiles: [test/slugify.test.js]
 egress: judgment
 YAML
 git add -A && git commit -q -m "crowdbench case"

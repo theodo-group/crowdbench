@@ -14,10 +14,9 @@ vars:                            # fills the eval's {{placeholders}}: repo-speci
   path: /invoices
   behavior: creates a draft invoice
 test: npm test -- invoices       # tests the result; run by the eval's command evaluators without `run`
+                                 # (checks that must stay hidden: .crowdbench/checks/<case id>/, see below)
 endState:
-  ref: e4f5g6h                   # reference solution commit (needed for hiddenFiles and self-check)
-  hiddenFiles:                   # copied from ref AFTER the agent finishes, overwriting its versions
-    - test/invoices.test.js
+  ref: e4f5g6h                   # reference solution commit (needed for the self-check; its diff goes to the judge)
   expected: |                    # shown to the LLM judge only
     What a good result must do / must not do.
 egress: metrics                  # what may be shared: metrics | judgment | diff | transcript
@@ -25,7 +24,10 @@ egress: metrics                  # what may be shared: metrics | judgment | diff
 
 Rules enforced by the runner:
 - the workspace is `git archive initialState` in a fresh repo: no history, no remote, no refs;
-- `hiddenFiles` require `endState.ref`, and every listed path must exist at `ref`;
+- `.crowdbench/` is never in the workspace: the agent can't see cases, `expected` or checks. After it stops, the
+  runner copies `.crowdbench/checks/<case id>/` (as it is on disk) into the workspace at the same path, so
+  `test` can run `node .crowdbench/checks/<case id>/test.mjs` or copy hidden test files where the suite expects them;
+- the case hash covers that directory: edit a check and earlier results no longer count;
 - every eval `vars` entry must be provided by the case;
 - a case needs `test` when the eval has a command evaluator without `run`;
 - `crowd check <case>` must pass: command evaluators fail on `initialState` and pass on `ref`.

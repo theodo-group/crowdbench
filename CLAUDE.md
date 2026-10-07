@@ -27,10 +27,10 @@ docker build --target runtime -t crowdbench:latest .     # image used by --sandb
 ## Code map
 
 - `src/schema.ts` — zod schemas (Eval, Candidate, Case, ProjectConfig) and the Result type.
-- `src/runner.ts` — trial lifecycle (prepare → setup → agent → diff → hidden files → evaluate), case self-check, egress filtering.
+- `src/runner.ts` — trial lifecycle (prepare → setup → agent → diff → inject checks → evaluate), case self-check, egress filtering.
 - `src/sandbox.ts` — sandbox modes; confines the agent, command evaluators and judge (not setup) to the trial dir.
   `src/docker.ts` — `--sandbox docker` re-exec.
-- `src/workspace.ts` — history-free workspaces via `git archive`, diffs, hidden-file injection.
+- `src/workspace.ts` — history-free workspaces via `git archive`, diffs, `.crowdbench/` stripped from workspaces, case checks injected after the agent.
 - `src/harness/` — adapters (`claude-code.ts`); add new harnesses to `ADAPTERS` in `runner.ts`.
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,

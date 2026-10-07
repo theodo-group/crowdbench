@@ -74,8 +74,11 @@ export const CaseDef = z.object({
   test: z.string().optional(),
   endState: z
     .object({
+      // Reference solution: the self-check must pass here, and the judge sees its diff.
       ref: z.string().optional(),
-      hiddenFiles: z.array(z.string()).default([]),
+      hiddenFiles: z
+        .never({ invalid_type_error: 'hiddenFiles is gone: put the checks in .crowdbench/checks/<case id>/ (copied in after the agent stops) and point `test` at them' })
+        .optional(),
       expected: z.string().optional(),
     })
     .default({}),

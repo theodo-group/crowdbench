@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import YAML from 'yaml';
 import { type Loaded, loadYamlDir } from './registry.js';
 import { CaseDef, ProjectConfig } from './schema.js';
+import { hashDir, sha256 } from './util.js';
 
 export interface Project {
   dir: string;
@@ -34,6 +35,11 @@ export async function loadProject(dir: string): Promise<Project> {
   if (process.env.CROWDBENCH_CONTRIBUTOR) raw.contributor = process.env.CROWDBENCH_CONTRIBUTOR;
   const config = ProjectConfig.parse(raw);
   const cases = await loadYamlDir(join(dir, '.crowdbench', 'cases'), CaseDef);
+  // The checks are part of the case: editing one must not mix its results with older ones.
+  for (const kase of cases.values()) {
+    const checks = join(dir, '.crowdbench', 'checks', kase.def.id);
+    if (existsSync(checks)) kase.hash = sha256(`${kase.hash}\0${await hashDir(checks)}`).slice(0, 12);
+  }
   return { dir, config, cases, localDir: join(dir, '.crowdbench', 'local') };
 }
 

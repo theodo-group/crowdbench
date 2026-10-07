@@ -17,7 +17,7 @@ What you produce:
 |---|---|---|
 | Case `.crowdbench/cases/<id>.yaml` | this project | Never leaves the machine |
 | `.crowdbench/config.yaml` (if missing) | this project | No |
-| Hidden tests, if needed, on a branch `crowdbench/<id>` | this project | No |
+| Checks, if needed: `.crowdbench/checks/<id>/` | this project | No |
 | Eval `evals/<id>.yaml` (only if no existing eval fits) | registry clone | Yes: every contributor sees it |
 
 File formats and CLI: [references/crowdbench-formats.md](references/crowdbench-formats.md).
@@ -83,7 +83,7 @@ repo could act on:
 - Name files, commands and constraints the user named. Don't add ones they
   didn't: describing *how* to solve it turns a hard eval into an easy one.
 - **Never leak the solution**: no code from the reference commit, no function
-  bodies, no hidden test contents.
+  bodies, no check contents.
 - Keep the user's intent and tone of request; it's a real task, not a spec.
 
 Separately, write down the **quality criteria** the conversation revealed: every
@@ -107,14 +107,16 @@ grade on.
 Deterministic checks first, the LLM judge for the rest.
 
 1. **Tests added or changed at `ref`** that fail at `initialState` and pass at
-   `ref` are ideal. List them in `endState.hiddenFiles`: they're copied in only
-   after the agent finishes, so the agent can't see them or game them. Put the
-   command that runs *just those tests* in the case's `test`.
-2. **No such tests**: propose writing them. Create them on a branch
-   `crowdbench/<case-id>` started from `ref` (ask first), verify they pass there and
-   fail at `initialState`, and use that branch's commit as `endState.ref`. Test
-   observable behavior, not the reference's internal structure: a different
-   correct implementation must pass too.
+   `ref` are ideal. Put a copy in `.crowdbench/checks/<case-id>/`: CrowdBench
+   copies that directory into the workspace only after the agent finishes, so the
+   agent can't see them or game them (`.crowdbench/` is never in its workspace).
+   Put the command that runs *just those tests* in the case's `test`; relative
+   imports must reach the repo from `.crowdbench/checks/<case-id>/`, or the
+   command copies the files where the suite expects them.
+2. **No such tests**: propose writing them in `.crowdbench/checks/<case-id>/`
+   (they are visible and editable there, no branch needed), verify they pass at
+   `ref` and fail at `initialState`. Test observable behavior, not the
+   reference's internal structure: a different correct implementation must pass too.
 3. **Nothing testable** (docs, refactors, UI tone): rely on the judge. Make
    `expected` concrete and checkable, and keep the eval's `passThreshold`
    reachable through the judge's weight.
@@ -148,7 +150,7 @@ its `version`: that would silently mix incomparable results.
 ## 6. Show the draft, then write the files
 
 Show the user, in one message: the task text, the two commits with the diff
-stat, the grading plan (hidden files, test command, judge criteria), the eval
+stat, the grading plan (checks, test command, judge criteria), the eval
 you're reusing or creating, and the egress level (default `metrics`; say what
 it means). Adjust according to their answer, then write:
 
@@ -157,6 +159,7 @@ it means). Adjust according to their answer, then write:
   → `marekkalnik/marekai`). Ask only when there is no GitHub remote
   and `.crowdbench/local/` in `.gitignore`;
 - `.crowdbench/cases/<id>.yaml`;
+- `.crowdbench/checks/<id>/`, if the grading needs files the agent mustn't see;
 - the eval (and candidates) in the registry clone, if created.
 
 ## 7. Validate
@@ -177,7 +180,7 @@ seconds behind.
 If `check` fails:
 - *initial state already passes*: the tests don't cover the change. Tighten them.
 - *reference fails*: wrong `ref`, missing `setup` (dependencies), a test command
-  that runs more than the hidden tests, or a toolchain the sandbox can't reach
+  that runs more than the checks, or a toolchain the sandbox can't reach
   (`sandbox.allowRead`/`allowedDomains` for `os`, the image for `docker`; see
   the formats reference).
 

@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs';
 import { appendFile, cp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { shOk } from './util.js';
+
+/** The project's CrowdBench directory: never part of a trial workspace. */
+export const CROWDBENCH_DIR = '.crowdbench';
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -19,11 +23,13 @@ export async function resolveCommit(repoDir: string, ref: string): Promise<strin
 /**
  * Creates a workspace containing the tree of `commit`, as a fresh git repo with a
  * single commit: no history, no remotes, no refs that could reveal the solution.
+ * `.crowdbench/` is left out (cases, expectations, checks): the agent never sees it.
  */
 export async function prepareWorkspace(repoDir: string, commit: string, workDir: string): Promise<void> {
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   await shOk(`git -C ${q(repoDir)} archive --format=tar ${q(commit)} | tar -x -C ${q(workDir)}`);
+  await rm(join(workDir, CROWDBENCH_DIR), { recursive: true, force: true });
   // No template: the user's init.templateDir could add hooks or leave out info/.
   await shOk('git init -q --template= -b main && git add -A && git commit -q --no-verify --allow-empty -m initial', {
     cwd: workDir,
@@ -49,12 +55,14 @@ export async function collectDiff(workDir: string, start: string): Promise<strin
   return shOk(`git add -A && git diff --cached --no-color ${q(start)}`, { cwd: workDir, env: GIT_ENV });
 }
 
-/** Copies files from `ref` into the workspace, overwriting whatever the agent put there. */
-export async function injectFiles(repoDir: string, ref: string, paths: string[], workDir: string): Promise<void> {
-  if (paths.length === 0) return;
-  await shOk(
-    `git -C ${q(repoDir)} archive --format=tar ${q(ref)} -- ${paths.map(q).join(' ')} | tar -x -C ${q(workDir)}`,
-  );
+/**
+ * Puts the case's checks (`<project>/.crowdbench/checks/<case id>/`, as they are on disk now) into the
+ * workspace, after the agent has stopped. Whatever `.crowdbench/` the agent made is replaced.
+ */
+export async function injectChecks(projectDir: string, caseId: string, workDir: string): Promise<void> {
+  await rm(join(workDir, CROWDBENCH_DIR), { recursive: true, force: true });
+  const from = join(projectDir, CROWDBENCH_DIR, 'checks', caseId);
+  if (existsSync(from)) await copyDir(from, join(workDir, CROWDBENCH_DIR, 'checks', caseId));
 }
 
 export async function referenceDiff(repoDir: string, from: string, to: string): Promise<string> {

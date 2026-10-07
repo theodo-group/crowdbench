@@ -21,7 +21,7 @@ import {
 import { newRunId, renderTemplate, sh, shortHash, truncate } from './util.js';
 import {
   collectDiff,
-  injectFiles,
+  injectChecks,
   markStart,
   prepareWorkspace,
   referenceDiff,
@@ -216,9 +216,9 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
       log('evaluating');
       let refDiff: string | undefined;
       try {
+        await injectChecks(project.dir, caseDef.id, workDir);
         if (caseDef.endState.ref) {
           const ref = await resolveCommit(project.dir, caseDef.endState.ref);
-          await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, workDir);
           refDiff = await referenceDiff(project.dir, caseDef.initialState, ref);
         }
         const outcome = await runEvaluators(evalDef.evaluators, {
@@ -324,9 +324,6 @@ export async function checkCase(
   const evalDef = evalForCase(registry, caseDef).def;
   renderTemplate(evalDef.prompt, caseDef.vars); // throws on missing vars
   const commands = evalDef.evaluators.filter((e) => e.type === 'command');
-  if (caseDef.endState.hiddenFiles.length && !caseDef.endState.ref) {
-    return { passed: false, initialScore: null, endScore: null, message: 'endState.hiddenFiles requires endState.ref' };
-  }
   const initial = await resolveCommit(project.dir, caseDef.initialState);
   const ref = caseDef.endState.ref ? await resolveCommit(project.dir, caseDef.endState.ref) : undefined;
   if (commands.length === 0) {
@@ -346,7 +343,7 @@ export async function checkCase(
         const r = await sh(command, { cwd: dir, timeoutSec: SETUP_TIMEOUT_SEC });
         if (r.code !== 0) throw new Error(`setup \`${command}\` failed: ${truncate(r.stderr || r.stdout, 2000)}`);
       }
-      if (ref) await injectFiles(project.dir, ref, caseDef.endState.hiddenFiles, dir);
+      await injectChecks(project.dir, caseDef.id, dir);
       log(`${label}: evaluating`);
       const ctx = { workDir: dir, scratchDir: root, vars: caseDef.vars, test: caseDef.test, task: '', diff: '', exec: sandbox.confine([root]) };
       return weightedScore(await Promise.all(commands.map((c) => runCommand(c, ctx))));

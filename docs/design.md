@@ -34,7 +34,7 @@ except what the project allows.
 | **Eval** | registry `evals/<id>.yaml` | A portable task: prompt template, evaluators, candidates to compare, status. |
 | **Candidate** | registry `candidates/[<group>/]<id>.yaml` | What is being measured: harness + model + skills. The thing you swap. |
 | **Skill** | registry `skills/<name>/<version>/` | A versioned skill directory referenced by candidates. |
-| **Case** | project `.crowdbench/cases/<id>.yaml` | Binds an eval to this repo: initial commit, expected end state, vars. Private. |
+| **Case** | project `.crowdbench/cases/<id>.yaml` (+ `.crowdbench/checks/<id>/`) | Binds an eval to this repo: initial commit, expected end state, vars, the checks. Private. |
 | **Trial** | — | One execution of (case × candidate). Produces one result. |
 | **Result** | registry `results/<eval>/<run>.json` | Metrics of one trial. Append-only. |
 
@@ -114,11 +114,9 @@ vars:
   method: POST
   path: /invoices
   behavior: creates a draft invoice
-test: npm test -- invoices      # the tests for this repo, run by the eval's command evaluators without `run`
+test: node --test .crowdbench/checks/invoices-endpoint/invoices.test.js   # run by the eval's command evaluators without `run`
 endState:
-  ref: e4f5g6h                  # reference solution (optional)
-  hiddenFiles:                  # copied from ref into the workspace AFTER the agent finishes
-    - test/invoices.test.js
+  ref: e4f5g6h                  # reference solution (optional): the self-check must pass here, the judge sees its diff
   expected: |                   # optional free-text expectation, given to the judge
     A new route in src/routes/invoices.js with input validation.
 ```
@@ -134,10 +132,15 @@ Rules that make a case trustworthy:
 1. **No future leakage.** The workspace is created from `git archive
    <initialState>` into a fresh repo with a single commit, so there is no history, no
    remote and no refs pointing to the solution.
-2. **Hidden grading.** Tests that define success are taken from `endState.ref`
-   only after the agent has stopped, and they overwrite anything the agent wrote at those paths.
+2. **Hidden grading.** `.crowdbench/` (cases, expectations, checks) is never in the
+   workspace. The checks that define success live in `.crowdbench/checks/<case id>/`,
+   visible and editable like any file of the project; the runner copies that directory
+   into the workspace, at the same path, only after the agent has stopped, replacing
+   whatever `.crowdbench/` the agent made. The case hash covers the directory, so an
+   edited check never mixes its results with older ones. A check that needs tests at
+   other paths copies them itself (`test: cp -r .crowdbench/checks/x/tests test && npm test`).
 3. **Self-check.** `crowd check <case>` runs the evaluators against
-   `initialState` (must fail) and `endState.ref` (must pass). Only cases that
+   `initialState` (must fail) and `endState.ref` (must pass), each with the case's checks injected. Only cases that
    pass the check can contribute; the result records `caseChecked: true`.
 
 ## The contributor flow (voluntary)
@@ -169,7 +172,7 @@ is required. What runs during a trial is not all trusted the same way:
 
 | Process | Written by | Confined |
 |---|---|---|
-| `git archive`, diff, hidden files, result filtering | CrowdBench | no |
+| `git archive`, diff, checks injection, result filtering | CrowdBench | no |
 | `case.setup` | the contributor (their own case file) | no |
 | the agent (`bypassPermissions`) | a model, steered by registry skills | **yes** |
 | `command` evaluators | the eval author (registry) | **yes**, and without credentials in their env |
@@ -220,7 +223,7 @@ prepare   git archive initialState → /work, git init + commit "initial"
 setup     case.setup commands                        → setup_error on failure
 agent     harness adapter runs prompt (timeout, budget) → timeout | budget_exceeded | harness_error
 collect   git add -A; diff vs "initial"; usage from harness
-inject    copy endState.hiddenFiles from ref
+inject    replace .crowdbench/ with the case's checks (.crowdbench/checks/<case id>/)
 evaluate  each evaluator → score ∈ [0,1]; weighted mean  → eval_error on crash
 write     result JSON, filtered by egress level
 ```
@@ -373,7 +376,7 @@ crowdbench/                    # this repo: the tool
     cli.ts                   # list | check | run | contribute | serve
     schema.ts                # zod schemas: Eval, Candidate, Case, Result
     registry.ts              # read evals/candidates/skills/results
-    workspace.ts             # git archive, hidden files, diff
+    workspace.ts             # git archive, checks injection, diff
     harness/claude-code.ts   # adapter
     evaluators/              # command, llm-judge
     runner.ts                # trial lifecycle
@@ -392,7 +395,7 @@ crowdbench-registry/           # separate GitHub repo: the data
 ## MVP scope
 
 1. Schemas, the registry reader, a project config and case loading.
-2. Workspace prep (git archive, fresh repo, hidden files, diff).
+2. Workspace prep (git archive, fresh repo, checks injection, diff).
 3. claude-code adapter with per-trial HOME and skills installation; usage from stream-json.
 4. `command` and `llm-judge` evaluators.
 5. `list`, `check`, `run`, `contribute` writing results into the registry clone.

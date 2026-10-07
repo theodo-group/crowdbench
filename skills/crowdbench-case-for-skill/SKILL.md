@@ -18,7 +18,7 @@ What you produce, only if the project is relevant:
 |---|---|---|
 | Case `.crowdbench/cases/<id>.yaml` | this project | Never leaves the machine |
 | `.crowdbench/config.yaml` (if missing) | this project | No |
-| Hidden tests or a reference solution, if needed, on a branch `crowdbench/<id>` | this project | No |
+| Checks, if needed: `.crowdbench/checks/<id>/` | this project | No |
 
 This skill never edits the registry: the evals and candidates are given. If no
 eval fits, say so and stop (step 2).
@@ -124,12 +124,11 @@ Nothing the rendered prompt doesn't ask for or clearly imply.
 
 **Grading**, deterministic first:
 
-1. Tests added at `ref` that fail at `initialState` and pass at `ref`: list
-   them in `endState.hiddenFiles` and put the command running just those in
-   `test`.
-2. No such tests: propose writing them on a branch `crowdbench/<case-id>` from
-   `ref` (ask first), test observable behavior so another correct
-   implementation passes too, and use that branch's commit as `endState.ref`.
+1. Tests added at `ref` that fail at `initialState` and pass at `ref`: copy
+   them to `.crowdbench/checks/<case-id>/` (injected after the agent stops,
+   never in its workspace) and put the command running just those in `test`.
+2. No such tests: propose writing them in `.crowdbench/checks/<case-id>/`, test
+   observable behavior so another correct implementation passes too.
 3. **Needed-now task**: the reference and its tests don't exist. The user (or
    you, with them, on `crowdbench/<case-id>` from `initialState`) writes the
    reference solution and its tests. Do it **without this skill's guidance**
@@ -147,7 +146,7 @@ reliance on file names the agent is likely to choose differently.
 ## 6. Show the draft, then write the files
 
 Show the user, in one message: the eval and the skill it measures, the rendered
-prompt, the two commits with the diff stat, the grading plan (hidden files,
+prompt, the two commits with the diff stat, the grading plan (checks,
 test command, judge criteria), and the egress level (default `metrics`: only
 numbers leave the machine). Adjust according to their answer, then write:
 
@@ -173,7 +172,7 @@ wrote it, re-run it: the container's view of the project can lag a few seconds.
 If `check` fails:
 - *initial state already passes*: the tests don't cover the change. Tighten them.
 - *reference fails*: wrong `ref`, missing `setup`, a `test` running more than
-  the hidden tests, or a toolchain the sandbox can't reach.
+  the checks, or a toolchain the sandbox can't reach.
 
 Then tell the user how to contribute, and that it runs every candidate and
 costs money: `crowd contribute <eval-id> --dry-run` to see the plan, then

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { shOk } from '../src/util.js';
-import { collectDiff, excludeFromDiff, injectFiles, markStart, prepareWorkspace, resolveCommit } from '../src/workspace.js';
+import { collectDiff, excludeFromDiff, injectChecks, markStart, prepareWorkspace, resolveCommit } from '../src/workspace.js';
 import { demoProject, tempDir } from './helpers.js';
 
 describe('workspace', async () => {
@@ -41,14 +41,27 @@ describe('workspace', async () => {
     }
   });
 
-  it('diffs agent changes (incl. new files and commits) and injects hidden files', async () => {
+  it('leaves .crowdbench out of the workspace, so the agent never sees cases or checks', async () => {
+    const project = await demoProject();
+    expect(existsSync(join(project, '.crowdbench/cases/slugify.yaml'))).toBe(true);
+    const work = join(await tempDir(), 'work');
+    await prepareWorkspace(project, await resolveCommit(project, 'HEAD'), work);
+
+    expect(existsSync(join(work, 'src/strings.js'))).toBe(true);
+    expect(existsSync(join(work, '.crowdbench'))).toBe(false);
+    expect(await shOk('git ls-files .crowdbench', { cwd: work })).toBe('');
+  });
+
+  it('diffs agent changes (incl. new files and commits) and injects the case checks over them', async () => {
     const project = await demoProject();
     const work = join(await tempDir(), 'work');
     await prepareWorkspace(project, await resolveCommit(project, 'HEAD~2'), work);
     const start = await markStart(work);
 
     await writeFile(join(work, 'new.txt'), 'hello\n');
-    await writeFile(join(work, 'test/slugify.test.js'), 'agent-written test\n');
+    await mkdir(join(work, '.crowdbench/checks/slugify'), { recursive: true });
+    await writeFile(join(work, '.crowdbench/checks/slugify/slugify.test.js'), 'agent-written check\n');
+    await writeFile(join(work, '.crowdbench/checks/slugify/extra.js'), 'agent-written extra\n');
     await shOk('git add -A && git -c user.name=a -c user.email=a@b commit -qm agent', { cwd: work });
     await writeFile(join(work, 'uncommitted.txt'), 'x\n');
 
@@ -56,7 +69,19 @@ describe('workspace', async () => {
     expect(diff).toContain('new.txt');
     expect(diff).toContain('uncommitted.txt');
 
-    await injectFiles(project, await resolveCommit(project, 'HEAD~1'), ['test/slugify.test.js'], work);
-    expect(await readFile(join(work, 'test/slugify.test.js'), 'utf8')).toContain("slugify('Hello World')");
+    await injectChecks(project, 'slugify', work);
+    expect(await readFile(join(work, '.crowdbench/checks/slugify/slugify.test.js'), 'utf8')).toContain("slugify('Hello World')");
+    expect(existsSync(join(work, '.crowdbench/checks/slugify/extra.js'))).toBe(false);
+    expect(existsSync(join(work, '.crowdbench/cases'))).toBe(false); // only this case's checks
+  });
+
+  it('removes whatever .crowdbench the agent made when the case has no checks', async () => {
+    const project = await demoProject();
+    const work = join(await tempDir(), 'work');
+    await prepareWorkspace(project, await resolveCommit(project, 'HEAD~2'), work);
+    await mkdir(join(work, '.crowdbench'), { recursive: true });
+    await writeFile(join(work, '.crowdbench/fake'), 'x');
+    await injectChecks(project, 'no-such-case', work);
+    expect(existsSync(join(work, '.crowdbench'))).toBe(false);
   });
 });

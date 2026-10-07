@@ -71,7 +71,7 @@ crowd run --case my-case --candidate my-candidate --trials 3 --sandbox os
 Claude Code skill that turns a finished conversation (the current one or a past
 session) into a CrowdBench case: it reconstructs a self-contained task from the
 user's messages and corrections, pins the start and reference commits, sets up
-hidden tests and judge criteria, and validates with `crowd check`.
+checks the agent never sees and judge criteria, and validates with `crowd check`.
 
 Install it for yourself, or share it with a project's team (run from the CrowdBench repo root):
 

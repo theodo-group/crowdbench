@@ -587,8 +587,7 @@
         <div class="panel"><dl class="facts">
           <dt>Starts from</dt><dd><code>${esc(lc.initialState)}</code><br><span class="muted">The agent gets this commit's files in a fresh repository, with no history.</span></dd>
           ${lc.endState.ref ? `<dt>Reference solution</dt><dd><code>${esc(lc.endState.ref)}</code><br><span class="muted">One correct answer. Shown to the AI grader, never to the agent.</span></dd>` : ''}
-          ${lc.endState.hiddenFiles.length ? `<dt>Hidden files</dt><dd>${lc.endState.hiddenFiles.map((f) => `<code>${esc(f)}</code>`).join('<br>')}<br><span class="muted">Copied from the reference solution after the agent finishes, then used for grading.</span></dd>` : ''}
-          ${lc.test ? `<dt>Tests</dt><dd><code>${esc(lc.test)}</code><br><span class="muted">Run on the agent's result by the eval's command evaluators.</span></dd>` : ''}
+          ${lc.test ? `<dt>Tests</dt><dd><code>${esc(lc.test)}</code><br><span class="muted">Run on the agent's result by the eval's command evaluators. The case's checks (<code>.crowdbench/checks/${esc(lc.id)}/</code>) are copied in after the agent finishes.</span></dd>` : ''}
           <dt>Setup commands</dt><dd>${lc.setup.length ? lc.setup.map((x) => `<code>${esc(x)}</code>`).join('<br>') : '<span class="muted">none</span>'}</dd>
           ${lc.endState.expected ? `<dt>Expected result</dt><dd>${esc(lc.endState.expected)}</dd>` : ''}
           <dt>Values</dt><dd>${Object.entries(lc.vars).map(([k, v]) => `<code>${esc(k)}</code>: ${esc(v)}`).join('<br>') || '–'}</dd>
