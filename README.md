@@ -56,6 +56,7 @@ crowd list                         # open evals, my cases, trials still missing
 crowd check my-case --sandbox os  # initial state must fail, reference must pass
 crowd contribute <eval-id>         # run missing trials (asks how to sandbox them)
 crowd serve                        # dashboard on http://127.0.0.1:4700
+crowd site --out .demo/site        # public page: skills listed in the registry's site.yaml, scores only
 cd $CROWDBENCH_REGISTRY && git add results && git commit -m "results: my-project" && git push
 ```
 

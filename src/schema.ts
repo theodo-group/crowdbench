@@ -101,6 +101,16 @@ export const ProjectConfig = z.object({
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
+/**
+ * Registry `site.yaml`: what the public site may show. Opt-in: only listed skills and evals
+ * appear, under the public wording given here, never their registry definitions.
+ */
+export const SiteConfig = z.object({
+  skills: z.record(id, z.object({ title: z.string().min(1), summary: z.string().min(1) })).default({}),
+  evals: z.record(id, z.object({ title: z.string().min(1) })).default({}),
+});
+export type SiteConfig = z.infer<typeof SiteConfig>;
+
 export type TrialStatus =
   | 'completed'
   | 'timeout'

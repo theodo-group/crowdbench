@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrowdBench</title>
+<meta name="description" content="Coding-agent skills, harnesses and models measured on real codebases: each change is run against a baseline and graded on tests the agent never sees.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  /* Theodo's palette (Theodo Design System tokens), mixed as on theodo.com: a white page, navy text,
+     orange for the logo, the headline's second line, the numbers and the tested side of each result.
+     Dark values are derived from the same navy. */
+  :root {
+    --bg: #ffffff; --surface: #f6f7f8; --subtle: #e9ebef; --hover: #d1e2f2; --border: #e3e7ee;
+    --text: #1d2939; --text-2: #294f73; --slate: #8f99aa; --nav-bg: #ffffff;
+    --accent: #ff512c; --accent-hover: #e6431f; --accent-soft: #ffe1d4; --wash: rgba(255, 81, 44, 0.13);
+    --success: #1f9d6b; --danger: #d23a3a;
+    --shadow-sm: 0 1px 2px rgba(29, 41, 57, 0.08);
+    --focus-ring: 0 0 0 3px rgba(255, 81, 44, 0.35);
+    --radius-md: 8px; --radius-lg: 12px; --radius-pill: 999px;
+    --font-sans: "Poppins", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mark: 22px; --gutter: clamp(16px, 4vw, 40px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1d2939; --surface: #24344a; --subtle: #2b3d55; --hover: #34475f; --border: #34475f;
+      --text: #e9ebef; --text-2: #d1e2f2; --slate: #8f99aa; --nav-bg: #141d29;
+      --accent: #ff6a4a; --accent-hover: #ff8266; --accent-soft: #4a2d2c; --wash: rgba(255, 106, 74, 0.14);
+      --success: #4cc79a; --danger: #ff8a7a;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1d2939; --surface: #24344a; --subtle: #2b3d55; --hover: #34475f; --border: #34475f;
+    --text: #e9ebef; --text-2: #d1e2f2; --slate: #8f99aa; --nav-bg: #141d29;
+    --accent: #ff6a4a; --accent-hover: #ff8266; --accent-soft: #4a2d2c; --wash: rgba(255, 106, 74, 0.14);
+    --success: #4cc79a; --danger: #ff8a7a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: radial-gradient(ellipse 70% 540px at 92% 56px, var(--wash) 0%, transparent 70%) no-repeat, var(--bg); color: var(--text); font: 400 16px/1.5 var(--font-sans); }
+  h1, h2, h3, p { margin: 0; }
+  a { color: inherit; }
+  a:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-md); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 var(--gutter); }
+
+  /* White bar with the orange wordmark and one orange outline button, as on theodo.com. */
+  .top { background: var(--nav-bg); border-bottom: 1px solid var(--border); }
+  .top .wrap { display: flex; justify-content: space-between; align-items: center; height: 64px; }
+  .brand { font-weight: 600; font-size: 22px; letter-spacing: -0.02em; color: var(--accent); }
+  .top a { font-size: 14px; font-weight: 500; text-decoration: none; color: var(--accent); border: 1.5px solid var(--accent); border-radius: var(--radius-pill); padding: 7px 18px; transition: background-color .12s ease, color .12s ease; }
+  .top a:hover { background: var(--accent); color: #ffffff; }
+
+  .hero { padding: clamp(56px, 9vw, 112px) 0 clamp(40px, 6vw, 72px); }
+  .hero h1 { font-weight: 600; font-size: clamp(2.125rem, 5.4vw, 3.5rem); line-height: 1.15; letter-spacing: -0.02em; max-width: 18ch; text-wrap: balance; }
+  .hero h1 span { display: block; color: var(--accent); }
+  .lede { margin-top: 20px; font-size: clamp(1rem, 1.5vw, 1.125rem); color: var(--text-2); max-width: 58ch; }
+
+  .stats { margin: 0 0 24px; padding: clamp(24px, 4vw, 40px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; text-align: center; }
+  .stats div { display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; }
+  .stats dd { margin: 0; font-weight: 600; font-size: clamp(2.25rem, 6vw, 3.75rem); line-height: 1.1; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stats dt { font-size: 15px; color: var(--text-2); }
+  .results { display: grid; gap: 24px; }
+  .result, .empty, .split > div, .steps li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .result { padding: clamp(20px, 3.5vw, 40px); }
+  .result > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 40px; align-items: start; }
+  .result h3 { font-weight: 600; font-size: clamp(1.375rem, 2.6vw, 1.75rem); line-height: 1.25; }
+  .summary { margin-top: 8px; max-width: 60ch; }
+  .setup { margin-top: 12px; font-size: 14px; color: var(--text-2); }
+
+  /* The score gain is the big orange number of each result; a loss turns red. */
+  .gain { text-align: right; grid-row: 1 / span 3; grid-column: 2; }
+  .gain-value { display: block; font-weight: 600; font-size: clamp(2.75rem, 6.5vw, 4rem); line-height: 1; letter-spacing: -0.02em; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .gain.down .gain-value { color: var(--danger); }
+  .gain-label { display: block; margin-top: 6px; font-size: 14px; color: var(--text-2); }
+
+  /* The ledger: one mark per graded run. Hollow = failed, filled = passed. */
+  .ledger { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); display: grid; gap: 16px; }
+  .arm { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr) 8rem 9rem; align-items: center; gap: 16px; }
+  .arm-label { font-weight: 600; font-size: 14px; }
+  .baseline .arm-label { color: var(--text-2); font-weight: 500; }
+  .marks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mark { width: var(--mark); height: var(--mark); border-radius: 50%; border: 2px solid currentColor; }
+  .baseline .mark { color: var(--slate); }
+  .candidate .mark { color: var(--accent); }
+  .mark.pass { background: currentColor; }
+  .passes, .score { font-size: 14px; color: var(--text-2); text-align: right; }
+  .passes, .score-value { font-variant-numeric: tabular-nums; }
+  .score-value { font-weight: 600; font-size: 1.25rem; color: var(--text); }
+
+  .result > footer { margin-top: 20px; }
+  .fine { font-size: 14px; color: var(--text-2); max-width: 70ch; }
+  .empty { padding: 28px; color: var(--text-2); }
+  .updated { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+
+  section.prose { padding-top: clamp(64px, 9vw, 112px); }
+  .prose h2 { font-weight: 600; font-size: clamp(1.625rem, 3.4vw, 2.125rem); line-height: 1.25; letter-spacing: -0.01em; max-width: 22ch; text-wrap: balance; }
+  .steps { list-style: none; counter-reset: step; padding: 0; margin: 32px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .steps li { counter-increment: step; padding: 24px; }
+  .steps li::before { content: counter(step); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; font-size: 1.25rem; margin-bottom: 16px; }
+  .steps h3, .split h3 { font-size: 1rem; font-weight: 600; margin-bottom: 6px; }
+  .steps p, .split li { color: var(--text-2); font-size: 15px; }
+  .split { margin-top: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .split > div { padding: 24px; }
+  .split ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
+
+  .bottom { margin-top: clamp(64px, 9vw, 112px); padding: 24px 0 40px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2);
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+
+  @media (max-width: 760px) {
+    .result > header { grid-template-columns: minmax(0, 1fr); }
+    .gain { grid-row: auto; grid-column: 1; text-align: left; margin-top: 20px; }
+    .arm { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
+    .arm-label { grid-column: 1 / -1; }
+    .passes { text-align: left; }
+    .score { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
+    .marks { grid-column: 1; }
+    .steps, .split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .stats { gap: 8px; }
+    .stats dt { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+  <nav class="top" aria-label="Site">
+    <div class="wrap">
+      <span class="brand">crowdbench<span>.</span></span>
+      <a href="#how">How we test</a>
+    </div>
+  </nav>
+
+  <div class="wrap">
+    <header class="hero">
+      <h1>Skills, harnesses and models <span>measured on real code.</span></h1>
+      <p class="lede">We give coding agents tasks taken from real projects. We change one thing at a time, a skill, a harness or a model, and grade the result on tests the agent never sees. We share the scores with you.<br><br>The code, the tasks and the skills themselves stay private.</p>
+    </header>
+
+    <main>
+      <!-- crowdbench:content -->
+
+      <section class="prose" id="how" aria-labelledby="how-title">
+        <h2 id="how-title">How we test</h2>
+        <ol class="steps">
+          <li>
+            <h3>Start from real work</h3>
+            <p>A team picks a change it has already shipped. The agent gets the code as it was before, with no history and no hint of the solution.</p>
+          </li>
+          <li>
+            <h3>Change one thing</h3>
+            <p>The agent attempts the task several times as it is, and several times with one change: a skill added, another model or another harness. Nothing else changes between the runs.</p>
+          </li>
+          <li>
+            <h3>Grade what it built</h3>
+            <p>Once the agent stops, the team’s own tests are put back and run, and a reviewer model compares the change with what the team actually shipped.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="prose" aria-labelledby="private-title">
+        <h2 id="private-title">The projects stay private</h2>
+        <div class="split">
+          <div>
+            <h3>What we publish</h3>
+            <ul>
+              <li>Pass rates and scores, before and after each change</li>
+              <li>How many runs and projects each result comes from</li>
+              <li>Whether the agent actually used a skill under test</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What never leaves the project</h3>
+            <ul>
+              <li>Source code, commits and the project’s name</li>
+              <li>The task wording and the tests used for grading</li>
+              <li>What the agent wrote and said during the run</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom">
+      <p>Every number on this page comes from a graded run. Runs happen on the contributing teams’ own machines, and only their metrics are published.</p>
+      <p>CrowdBench is built by <a href="https://www.theodo.com/">Theodo</a>.</p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -358,6 +358,41 @@ all result files plus evals and candidates). It can be hosted three ways:
    `results/` and publishes the page (only if the registry may be public, or
    with Pages access control on a private repo).
 
+## Public site
+
+`crowd site --out DIR` writes a static marketing page (`DIR/index.html`, template in
+`site/index.html`) that shows which skills, harnesses and models were tested and whether
+they helped, without anything a reader could reuse.
+
+- **Opt-in.** Only evals listed in the registry's `site.yaml` appear, under the public wording
+  given there, and a skill only appears if it is listed too (model and harness comparisons need no
+  listing, since nothing but a public name is shown):
+
+  ```yaml
+  skills:
+    laya: { title: Laya, summary: Helps the agent wire a local decision model into an app… }
+  evals:
+    decision-model-integration: { title: Add a local decision model to an application }
+  ```
+
+- **What it shows**, per listed eval × candidate, against the eval's baseline: one mark per valid run
+  (passed or not) for each side, mean scores, the score delta, the number of projects, and the same
+  conservative verdict as the dashboard ("early result" under `MIN_RUNS`). A comparison is shown only
+  when exactly one of skill, model or harness differs from the baseline, so the gain can be attributed:
+  a skill added to a skill-free baseline ("with / without the skill", plus the skill use rate), another
+  model, or another harness. Candidates that change several things, or whose baseline already has skills
+  (v1 vs v2), are skipped.
+- **What it never shows:** eval, candidate and case ids, hashes, contributors, prompts, rubrics,
+  judge reasons, skill files, costs. `src/site.ts` builds an allowlisted data object first and
+  renders only from it; `test/site.test.ts` checks the page for leaks.
+- **Styling** uses the Theodo Design System tokens (Claude Design project "Theodo Design System": palette, Poppins,
+  radii, focus ring), mixed as on theodo.com rather than as in the system's internal-tools rules: a white page,
+  navy text, orange for the wordmark, the headline's second line, the stats and the tested side of each result,
+  and a soft peach wash behind the hero. Dark values are derived from the navy.
+- **Built where the data lives.** crowdbench-registry's "Build site" workflow runs `site` from the
+  published `dashboard` image on every push to its `main` and keeps the page as a workflow
+  artifact. It isn't hosted yet. Nothing generated is committed; local previews go to `.demo/site`.
+
 ## Publishing to GitHub
 
 - **MVP**: the registry is a local git clone; the contributor commits and

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDockerSandbox, IN_CONTAINER } from './docker.js';
@@ -18,6 +19,7 @@ import {
 import { chooseSandbox, createOsSandbox, type Sandbox, toolchainPaths, unconfined } from './sandbox.js';
 import type { Result } from './schema.js';
 import { serve } from './server.js';
+import { buildSiteData, loadSiteConfig, renderSite } from './site.js';
 import { candidateStats } from './stats.js';
 
 const USAGE = `crowd (short for crowdbench) — CrowdBench, distributed evals of skills, agents, harnesses and models
@@ -31,6 +33,7 @@ Usage:
   crowd run --case ID --candidate ID [--trials N] [--keep]
                                                ad-hoc trials; results stay local (.crowdbench/local/runs)
   crowd serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
+  crowd site --out DIR                       public page: evals listed in the registry's site.yaml, scores only
 
 Options:
   --registry DIR       registry clone (default: $CROWDBENCH_REGISTRY)
@@ -58,6 +61,7 @@ const { values: opts, positionals } = parseArgs({
     port: { type: 'string' },
     host: { type: 'string' },
     sandbox: { type: 'string' },
+    out: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -337,6 +341,17 @@ async function cmdServe() {
   console.log(`dashboard on http://${host}:${port} (registry ${registryDir})`);
 }
 
+async function cmdSite() {
+  if (!opts.out) throw new Error('usage: crowd site --out DIR');
+  const registry = await loadRegistry(registryDir);
+  const data = buildSiteData(registry, await loadResults(registryDir), await loadSiteConfig(registryDir));
+  const out = resolve(opts.out);
+  await mkdir(out, { recursive: true });
+  await writeFile(join(out, 'index.html'), await renderSite(data));
+  const t = data.totals;
+  console.log(`${join(out, 'index.html')}: ${t.comparisons} comparison(s), ${t.tasks} task(s), ${t.runs} run(s), ${t.projects} project(s)`);
+}
+
 const commands: Record<string, () => Promise<void>> = {
   list: cmdList,
   validate: cmdValidate,
@@ -344,6 +359,7 @@ const commands: Record<string, () => Promise<void>> = {
   contribute: cmdContribute,
   run: cmdRun,
   serve: cmdServe,
+  site: cmdSite,
 };
 
 const command = positionals[0];

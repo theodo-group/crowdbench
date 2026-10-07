@@ -31,6 +31,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dashboard ./dashboard
+# The registry's CI also runs `site` from this image to build the public page.
+COPY --from=build /app/site ./site
 USER node
 ENTRYPOINT ["node", "/app/dist/cli.js"]
 CMD ["serve"]
@@ -41,6 +43,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dashboard ./dashboard
+COPY --from=build /app/site ./site
 USER node
 WORKDIR /project
 ENTRYPOINT ["node", "/app/dist/cli.js"]

@@ -36,6 +36,8 @@ docker build --target runtime -t crowdbench:latest .     # image used by --sandb
 - `src/evaluators/` — `command` and `llm-judge`.
 - `src/stats.ts` — aggregation (incl. skill use rate: did the agent actually load the skill?); compiled to `dist/stats.js` and imported by `dashboard/index.html` in the browser,
   so it must stay dependency-free (type-only imports).
+- `src/site.ts` + `site/index.html` — public marketing page (`crowd site`): only what the registry's `site.yaml` lists,
+  rendered from an allowlisted view (no ids, contributors, prompts, rubrics, skill files).
 - `skills/` — shareable Claude Code skills: `crowdbench-from-conversation` (case from a session), `crowdbench-case-for-skill` (case for a
   registry skill, if the project is relevant). Keep their identical `references/crowdbench-formats.md` in sync with `src/schema.ts` (a test compares the copies).
 - Tests use a fake harness (`test/runner.test.ts`); they never call a model.
