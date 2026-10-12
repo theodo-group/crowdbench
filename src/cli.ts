@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -37,6 +38,7 @@ Usage:
   crowd site --out DIR                       public page: evals listed in the registry's site.yaml, scores only
 
 Options:
+  -v, --version        version, commit and whether dist/ is older than src/
   --registry DIR       registry clone (default: $CROWDBENCH_REGISTRY)
   --project DIR        project with .crowdbench/ (default: current directory)
   --sandbox MODE       how check, run and contribute confine the agent and the eval's commands;
@@ -46,26 +48,34 @@ Options:
                          none    no sandbox: they run as you
 `;
 
-const { values: opts, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    registry: { type: 'string' },
-    project: { type: 'string' },
-    all: { type: 'boolean' },
-    trials: { type: 'string' },
-    candidate: { type: 'string', multiple: true },
-    case: { type: 'string' },
-    'dry-run': { type: 'boolean' },
-    force: { type: 'boolean' },
-    'allow-unchecked': { type: 'boolean' },
-    keep: { type: 'boolean' },
-    port: { type: 'string' },
-    host: { type: 'string' },
-    sandbox: { type: 'string' },
-    out: { type: 'string' },
-    help: { type: 'boolean', short: 'h' },
-  },
-});
+const { values: opts, positionals } = (() => {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        registry: { type: 'string' },
+        project: { type: 'string' },
+        all: { type: 'boolean' },
+        trials: { type: 'string' },
+        candidate: { type: 'string', multiple: true },
+        case: { type: 'string' },
+        'dry-run': { type: 'boolean' },
+        force: { type: 'boolean' },
+        'allow-unchecked': { type: 'boolean' },
+        keep: { type: 'boolean' },
+        port: { type: 'string' },
+        host: { type: 'string' },
+        sandbox: { type: 'string' },
+        out: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
+      },
+    });
+  } catch (err) {
+    console.error(`error: ${(err as Error).message.split('. ')[0]}. See crowd --help.`);
+    process.exit(1);
+  }
+})();
 
 const registryDir = resolve(opts.registry ?? process.env.CROWDBENCH_REGISTRY ?? process.env.CROWDBENCH_REGISTRY_DIR ?? '/registry');
 const projectDir = resolve(opts.project ?? process.cwd());
@@ -384,8 +394,25 @@ const commands: Record<string, () => Promise<void>> = {
   site: cmdSite,
 };
 
+/** Version and the checkout it runs from: `bin/crowd` runs dist/, which only `npm run build` refreshes. */
+function versionLine(): string {
+  const root = join(import.meta.dirname, '..');
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
+  const git = spawnSync('git', ['-C', root, 'log', '-1', '--format=%h %cs'], { encoding: 'utf8' });
+  let line = `crowd ${pkg.version}${git.status === 0 ? ` (${git.stdout.trim()})` : ''}`;
+  const built = join(root, 'dist', 'cli.js');
+  if (import.meta.filename === built) {
+    const srcDir = join(root, 'src');
+    const newest = Math.max(...readdirSync(srcDir, { recursive: true, encoding: 'utf8' }).map((f) => statSync(join(srcDir, f)).mtimeMs));
+    if (newest > statSync(built).mtimeMs) line += `\nwarning: dist/ is older than src/: run \`npm run build\` in ${root}`;
+  }
+  return line;
+}
+
 const command = positionals[0];
-if (opts.help || !command || !commands[command]) {
+if (opts.version) {
+  console.log(versionLine());
+} else if (opts.help || !command || !commands[command]) {
   console.log(USAGE);
   process.exitCode = command && !opts.help ? 1 : 0;
 } else {
