@@ -19,8 +19,10 @@ evaluators:
     weight: 0.7
   - type: llm-judge
     model: haiku
-    rubric: |
-      The new function has a JSDoc comment documenting its parameter and return value
-      (with types), and follows the style of the existing code in the file.
+    criteria:                    # each met or not; score = share met
+      - name: Documented with JSDoc
+        description: The new function has a JSDoc comment documenting its parameter and return value, with types.
+      - name: Matches the file's style
+        description: It follows the style of the existing code in the file.
     weight: 0.3
 passThreshold: 0.8

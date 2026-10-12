@@ -107,6 +107,8 @@
   .score-line { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .score-line:last-child { border-bottom: 0; }
   .score-line .why { grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
+  .criteria { margin: 6px 0 0; padding-left: 22px; } .criteria li { margin: 4px 0; }
+  ul.criteria { list-style: none; padding-left: 0; }
   .steps { list-style: none; padding: 0; margin: 0; }
   .steps li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .steps li:last-child { border-bottom: 0; }
@@ -248,7 +250,27 @@
     if (ev.type === 'command') return ev.run != null
       ? `Runs <code>${esc(ev.run)}</code> on the result. Full marks if it succeeds, zero otherwise.`
       : `Runs each case's own tests on the result. Full marks if they pass, zero otherwise.`;
-    return `An AI grader (<code>${esc(ev.model)}</code>) reads the task, the agent's changes and the reference solution, and scores them against this rubric:`;
+    return ev.criteria
+      ? `An AI grader (<code>${esc(ev.model)}</code>) reads the task, the agent's changes and the reference solution, and checks each criterion as met or not. Its score is the share of criteria met${ev.criteria.some((c) => c.weight !== 1) ? ', weighted' : ''}:`
+      : `An AI grader (<code>${esc(ev.model)}</code>) reads the task, the agent's changes and the reference solution, and scores them against this rubric:`;
+  }
+
+  function criteriaList(ev) {
+    const total = ev.criteria.reduce((t, c) => t + c.weight, 0);
+    return `<ol class="criteria">${ev.criteria.map((c) => `<li><strong>${esc(c.name)}</strong>${c.description ? `: ${esc(c.description.trim())}` : ''}${ev.criteria.some((x) => x.weight !== 1) ? ` <span class="muted">(${Math.round((c.weight / total) * 100)}%)</span>` : ''}</li>`).join('')}</ol>`;
+  }
+
+  function criteriaTable(summary, names) {
+    const crit = [...new Set(summary.candidates.flatMap((c) => (c.criteria ?? []).map((x) => x.name)))];
+    if (!crit.length) return '';
+    const rows = crit.map((name) => `<tr><td>${esc(name)}</td>${summary.candidates.map((c) => {
+      const v = (c.criteria ?? []).find((x) => x.name === name);
+      return `<td>${v ? `<span class="${v.passes === v.judged ? 'pass' : v.passes === 0 ? 'fail' : ''}">${v.passes} of ${v.judged}</span><small>${pct(v.rate)}</small>` : '<span class="muted">not judged</span>'}</td>`;
+    }).join('')}</tr>`).join('');
+    return `<h2>Criteria</h2>
+      <p class="lede">What the AI grader checked, criterion by criterion: where candidates fall short.</p>
+      <div class="scroll"><table><thead><tr><th>Criterion</th>${names.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="explain">Each cell: valid runs that met the criterion out of those judged on it.</p>`;
   }
 
   function highlightPrompt(prompt, vars) {
@@ -437,7 +459,7 @@
       <div class="panel"><strong>Task given to the agent</strong><pre>${highlightPrompt(full.prompt)}</pre></div>
       <div class="panel"><strong>How a run is scored</strong>
         ${full.evaluators.map((ev) => `<div class="score-line"><div>${describeEvaluator(ev)}</div><div class="muted">${Math.round(ev.weight / full.evaluators.reduce((t, e) => t + e.weight, 0) * 100)}% of the score</div>
-          ${ev.type === 'llm-judge' ? `<div class="why"><pre>${esc(ev.rubric.trim())}</pre></div>` : ''}</div>`).join('')}
+          ${ev.type === 'llm-judge' ? `<div class="why">${ev.criteria ? criteriaList(ev) : `<pre>${esc(ev.rubric.trim())}</pre>`}</div>` : ''}</div>`).join('')}
         <p>A run <strong>passes</strong> when its score is at least <strong>${full.passThreshold.toFixed(2)}</strong>. The agent is stopped after ${dur(full.limits.timeoutSec)}${full.limits.maxCostUsd ? ` or ${usd(full.limits.maxCostUsd)} of usage` : ''}, which counts as a failure.</p>
       </div>` : '<p class="lede">The definition of this version is no longer in the registry.</p>';
 
@@ -501,6 +523,7 @@
         <dt>Cost per pass</dt><dd>Total agent cost divided by the number of passing runs: what one good result costs. Grading cost is not included.</dd>
         <dt>Skill loaded</dt><dd>Share of runs where the agent actually loaded one of the candidate's skills. At 0%, the skill can't be what made the difference.</dd>
       </dl></details>
+      ${criteriaTable(s, names.map((n) => candLink(meta, n)))}
       <h2>Cases</h2>
       <p class="lede">Real tasks from projects, each starting from a specific commit. Click one to see its setup and how every candidate did on it.</p>
       ${byCaseTable(meta, s, names)}
@@ -556,6 +579,7 @@
         <div class="stat"><div class="v">${st.meanTurns?.toFixed(0) ?? '–'}</div><div class="k">turns per run</div></div>
         <div class="stat"><div class="v ${st.skillUseRate === 0 ? 'warn' : ''}">${st.skillUseRate == null ? 'n/a' : pct(st.skillUseRate)}</div><div class="k">runs that loaded a skill</div></div>
       </div></div>` : '<p class="empty">No runs yet.</p>'}
+      ${st.criteria.length ? `<h2>By criterion</h2><div class="scroll"><table><thead><tr><th>Criterion</th><th>Met</th></tr></thead><tbody>${st.criteria.map((c) => `<tr><td>${esc(c.name)}</td><td><span class="${c.passes === c.judged ? 'pass' : c.passes === 0 ? 'fail' : ''}">${c.passes} of ${c.judged}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
       ${caseRows ? `<h2>By case</h2><div class="scroll"><table><thead><tr><th>Case</th><th>Passed</th><th>Avg score</th></tr></thead><tbody>${caseRows}</tbody></table></div>` : ''}
       ${c?.skills?.length ? `<h2>Skills</h2><p class="lede">Installed in the project before each run. The agent decides whether to load them.</p>${skills}` : ''}
       <h2>Setup</h2>
@@ -621,7 +645,8 @@
       const what = e.type === 'command' ? `Command ${def ? (def.run != null ? `<code>${esc(def.run)}</code>` : `${localCase(r.case.id)?.test ? `<code>${esc(localCase(r.case.id).test)}</code> ` : ''}<span class="muted">(the case's tests)</span>`) : ''}` : `AI grader${def ? ` (<code>${esc(def.model)}</code>)` : ''}`;
       return `<div class="score-line"><div>${what} <span class="muted">weight ${Math.round((e.weight / totalW) * 100)}%</span></div>
         <div><strong class="${e.score >= 1 ? 'pass' : e.score <= 0 ? 'fail' : ''}">${e.score.toFixed(2)}</strong></div>
-        ${e.reason || e.error ? `<div class="why">${esc(e.error ?? e.reason)}</div>` : ''}</div>`;
+        ${e.reason || e.error ? `<div class="why">${esc(e.error ?? e.reason)}</div>` : ''}
+        ${e.criteria ? `<ul class="why criteria">${e.criteria.map((c) => `<li><strong class="${c.passed ? 'pass' : 'fail'}">${c.passed ? '✓ Met' : '✗ Not met'}</strong> ${esc(c.name)}${c.reason ? `<br><span>${esc(c.reason)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>`;
     }).join('') + `<p>Score = ${r.evaluators.map((e) => `${(e.weight / totalW).toFixed(2)} × ${e.score.toFixed(2)}`).join(' + ')} = <strong>${r.score.toFixed(2)}</strong>${full ? `, and a pass needs ${full.passThreshold.toFixed(2)}` : ''}.</p>`
       : `<p class="muted">Not graded. ${esc(STATUS[r.status]?.[1] ?? '')}</p>`;
 

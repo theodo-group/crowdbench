@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { claudePrint } from '../harness/claude-code.js';
 import { addUsage, emptyUsage } from '../harness/types.js';
 import type { Exec } from '../sandbox.js';
-import type { CommandEvaluator, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
+import type { CommandEvaluator, CriterionResult, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
 import { renderTemplate, truncate } from '../util.js';
 
 export interface EvalContext {
@@ -54,7 +54,7 @@ export async function runCommand(ev: z.infer<typeof CommandEvaluator>, ctx: Eval
   };
 }
 
-const JUDGE_SCHEMA = {
+const RUBRIC_SCHEMA = {
   type: 'object',
   properties: {
     score: { type: 'number', minimum: 0, maximum: 1 },
@@ -63,12 +63,34 @@ const JUDGE_SCHEMA = {
   required: ['score', 'reason'],
 };
 
+const CRITERIA_SCHEMA = {
+  type: 'object',
+  properties: {
+    criteria: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'integer' }, passed: { type: 'boolean' }, reason: { type: 'string' } },
+        required: ['id', 'passed', 'reason'],
+      },
+    },
+  },
+  required: ['criteria'],
+};
+
 export function judgePrompt(ev: z.infer<typeof JudgeEvaluator>, ctx: EvalContext): string {
   const sections = [
     'You are grading the work of a coding agent. Be strict and objective.',
     `## Task given to the agent\n\n${ctx.task}`,
-    `## Grading rubric\n\n${ev.rubric}`,
   ];
+  if (ev.criteria) {
+    const list = ev.criteria
+      .map((c, i) => `${i + 1}. **${c.name}**${c.description ? `: ${c.description.trim()}` : ''}`)
+      .join('\n');
+    sections.push(`## Grading criteria\n\nJudge each criterion on its own, as met or not met.\n\n${list}`);
+  } else {
+    sections.push(`## Grading rubric\n\n${ev.rubric}`);
+  }
   if (ctx.expected) sections.push(`## Expected result\n\n${ctx.expected}`);
   if (ctx.referenceDiff) {
     sections.push(
@@ -78,9 +100,33 @@ export function judgePrompt(ev: z.infer<typeof JudgeEvaluator>, ctx: EvalContext
   }
   sections.push(`## Agent's changes\n\n\`\`\`diff\n${truncate(ctx.diff, 120_000) || '(no changes)'}\n\`\`\``);
   sections.push(
-    'Respond with a score between 0 (rubric not met at all) and 1 (fully met), and a short reason.',
+    ev.criteria
+      ? `For each of the ${ev.criteria.length} criteria, by its number (id), answer whether it is met (passed) and give a short reason.`
+      : 'Respond with a score between 0 (rubric not met at all) and 1 (fully met), and a short reason.',
   );
   return sections.join('\n\n');
+}
+
+/** Turns the judge's output into a result; throws when it doesn't fit the expected shape. */
+export function parseVerdict(ev: z.infer<typeof JudgeEvaluator>, verdict: any): Omit<EvaluatorResult, 'type' | 'weight'> {
+  if (!ev.criteria) {
+    if (typeof verdict?.score !== 'number') throw new Error('judge returned no score');
+    return { score: Math.min(1, Math.max(0, verdict.score)), reason: String(verdict.reason ?? '') };
+  }
+  const answers = Array.isArray(verdict?.criteria) ? verdict.criteria : [];
+  const criteria: CriterionResult[] = ev.criteria.map((c, i) => {
+    const a = answers.find((x: any) => x?.id === i + 1);
+    if (typeof a?.passed !== 'boolean') throw new Error(`judge gave no verdict for criterion ${i + 1} (${c.name})`);
+    return { name: c.name, weight: c.weight, passed: a.passed, reason: String(a.reason ?? '') };
+  });
+  const total = criteria.reduce((s, c) => s + c.weight, 0);
+  const met = criteria.filter((c) => c.passed);
+  const failed = criteria.filter((c) => !c.passed).map((c) => c.name);
+  return {
+    score: met.reduce((s, c) => s + c.weight, 0) / total,
+    reason: `${met.length} of ${criteria.length} criteria met${failed.length ? `; not met: ${failed.join(', ')}` : ''}`,
+    criteria,
+  };
 }
 
 export async function runJudge(
@@ -93,7 +139,7 @@ export async function runJudge(
   const r = await claudePrint({
     prompt: judgePrompt(ev, ctx),
     model: ev.model,
-    jsonSchema: JUDGE_SCHEMA,
+    jsonSchema: ev.criteria ? CRITERIA_SCHEMA : RUBRIC_SCHEMA,
     cwd,
     homeDir: join(ctx.scratchDir, 'judge-home'),
     timeoutSec: ev.timeoutSec,
@@ -110,13 +156,11 @@ export async function runJudge(
       /* handled below */
     }
   }
-  if (typeof verdict?.score !== 'number') {
-    return { result: { ...base, score: 0, error: 'judge returned no score' }, usage: r.usage };
+  try {
+    return { result: { ...base, ...parseVerdict(ev, verdict) }, usage: r.usage };
+  } catch (err) {
+    return { result: { ...base, score: 0, error: (err as Error).message }, usage: r.usage };
   }
-  return {
-    result: { ...base, score: Math.min(1, Math.max(0, verdict.score)), reason: String(verdict.reason ?? '') },
-    usage: r.usage,
-  };
 }
 
 export async function runEvaluators(evaluators: Evaluator[], ctx: EvalContext): Promise<EvaluationOutcome> {

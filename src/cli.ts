@@ -226,6 +226,9 @@ function printTrial(r: Result, artifactsDir: string) {
       `${fmt.num(r.usage.outputTokens)} out  ${fmt.sec(r.time.agentSec)}  ${r.turns ?? '–'} turns  ` +
       `skills: ${r.skillsInvoked.join(', ') || 'none used'}`,
   );
+  for (const c of r.evaluators.flatMap((e) => e.criteria ?? [])) {
+    console.log(`    ${c.passed ? 'met' : 'NOT MET'}  ${c.name}${c.reason ? `: ${c.reason}` : ''}`);
+  }
   if (r.error) console.log(`    error: ${r.error.split('\n')[0]}`);
   console.log(`    artifacts: ${artifactsDir}`);
 }
@@ -233,12 +236,23 @@ function printTrial(r: Result, artifactsDir: string) {
 function printSummary(results: Result[]) {
   const ids = [...new Set(results.map((r) => r.candidate.id))];
   const rows = [['candidate', 'valid', 'success', 'score', 'cost/trial', 'cost/success', 'agent p50', 'skill used']];
-  for (const id of ids) {
-    const s = candidateStats(id, results.filter((r) => r.candidate.id === id));
-    rows.push([id, `${s.valid}/${s.trials}`, fmt.pct(s.successRate), s.meanScore?.toFixed(2) ?? '–',
+  const stats = ids.map((id) => candidateStats(id, results.filter((r) => r.candidate.id === id)));
+  for (const s of stats) {
+    rows.push([s.candidate, `${s.valid}/${s.trials}`, fmt.pct(s.successRate), s.meanScore?.toFixed(2) ?? '–',
       fmt.usd(s.meanCostUsd), fmt.usd(s.costPerSuccessUsd), fmt.sec(s.agentSecP50), fmt.pct(s.skillUseRate)]);
   }
   console.log(`\n${table(rows)}`);
+  const names = [...new Set(stats.flatMap((s) => s.criteria.map((c) => c.name)))];
+  if (names.length) {
+    const crit = [['criterion', ...ids]];
+    for (const name of names) {
+      crit.push([name, ...stats.map((s) => {
+        const c = s.criteria.find((x) => x.name === name);
+        return c ? `${c.passes}/${c.judged}` : '–';
+      })]);
+    }
+    console.log(`\n${table(crit)}`);
+  }
 }
 
 async function cmdContribute() {

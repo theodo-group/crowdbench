@@ -63,16 +63,21 @@ evaluators:
   - type: command                # runs the case's `test` (or a fixed `run:`); 1 on exit 0, else 0,
                                  # or the last stdout line {"score": 0.5}
     weight: 0.7
-  - type: llm-judge              # sees task, rubric, agent diff, reference diff, case `expected`
+  - type: llm-judge              # sees task, criteria, agent diff, reference diff, case `expected`
     model: sonnet
-    rubric: |
-      The change does what the task asks and meets every point of the expected result.
-      It follows the conventions of the surrounding code and adds nothing unrequested.
+    criteria:                    # each judged met or not, reported one by one; score = weighted share met
+      - name: Does what the task asks   # short label shown in results: keep it stable within a version
+        description: The change does what the task asks and meets every point of the expected result.
+      - name: Follows the conventions
+        description: It follows the conventions of the surrounding code.
+      - name: Nothing unrequested
+        weight: 0.5              # optional, default 1
+    # or, instead of criteria, one free-form `rubric: |` scored 0..1 (no per-criterion breakdown)
     weight: 0.3
 passThreshold: 0.8               # weighted score needed to pass (default 1)
 ```
 
-The prompt, rubric and titles are visible to every contributor: keep project
+The prompt, criteria and titles are visible to every contributor: keep project
 specifics in case `vars` and `expected`. Don't make the prompt a bare `{{task}}`:
 the eval would have no job of its own. Don't put hints about how to do the job
 well in it either (that's what the candidates' skills are compared on).

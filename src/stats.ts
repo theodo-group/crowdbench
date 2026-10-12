@@ -54,8 +54,32 @@ export interface CandidateStats {
   meanTurns: number | null;
   /** Share of valid trials where at least one candidate skill was loaded (null: candidate has no skills). */
   skillUseRate: number | null;
+  /** Pass rate of each judge criterion, over the valid trials that were judged on it. */
+  criteria: CriterionStats[];
   cases: number;
   contributors: string[];
+}
+
+export interface CriterionStats {
+  name: string;
+  judged: number;
+  passes: number;
+  rate: number;
+}
+
+/** Per-criterion pass counts, in the order criteria first appear. */
+export function criterionStats(results: Result[]): CriterionStats[] {
+  const by = new Map<string, CriterionStats>();
+  for (const r of results.filter((r) => !INFRA.has(r.status))) {
+    for (const c of r.evaluators.flatMap((e) => e.criteria ?? [])) {
+      const s = by.get(c.name) ?? { name: c.name, judged: 0, passes: 0, rate: 0 };
+      s.judged++;
+      if (c.passed) s.passes++;
+      s.rate = s.passes / s.judged;
+      by.set(c.name, s);
+    }
+  }
+  return [...by.values()];
 }
 
 export function candidateStats(candidate: string, results: Result[], hasSkills = true): CandidateStats {
@@ -88,6 +112,7 @@ export function candidateStats(candidate: string, results: Result[], hasSkills =
     agentSecP90: percentile(valid.map((r) => r.time.agentSec), 0.9),
     meanTurns: mean(valid.map((r) => r.turns).filter((t): t is number => t !== null)),
     skillUseRate: hasSkills && valid.length ? valid.filter((r) => r.skillsInvoked?.length).length / valid.length : null,
+    criteria: criterionStats(valid),
     cases: new Set(valid.map((r) => r.case.id)).size,
     contributors: [...new Set(results.map((r) => r.contributor))],
   };

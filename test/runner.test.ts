@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
 import { loadProject } from '../src/project.js';
 import { loadRegistry } from '../src/registry.js';
-import { checkCase, evalForCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
+import { applyEgress, checkCase, evalForCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
 import type { Sandbox } from '../src/sandbox.js';
 import { exec } from '../src/util.js';
 import { demoProject, testRegistry } from './helpers.js';
@@ -172,5 +172,17 @@ describe('evalForCase', () => {
     const { registry, project } = await setup();
     const { test: _, ...kase } = project.cases.get('slugify')!.def;
     expect(() => evalForCase(registry, kase)).toThrow(/no `test` command/);
+  });
+});
+
+describe('applyEgress', () => {
+  it('keeps criterion verdicts but strips their reasons below judgment, without touching the full result', async () => {
+    const criteria = [{ name: 'docs', weight: 1, passed: false, reason: 'no JSDoc in src/secret.js' }];
+    const full = { egress: 'metrics', evaluators: [{ type: 'llm-judge', weight: 1, score: 0, reason: 'r', criteria }] } as any;
+    const out = await applyEgress(full, '', '/nonexistent');
+    expect(out.evaluators[0]!.criteria).toEqual([{ name: 'docs', weight: 1, passed: false }]);
+    expect(criteria[0]!.reason).toBe('no JSDoc in src/secret.js');
+    const judged = await applyEgress({ ...full, egress: 'judgment' }, '', '/nonexistent');
+    expect(judged.evaluators[0]!.criteria![0]!.reason).toBe('no JSDoc in src/secret.js');
   });
 });

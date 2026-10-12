@@ -63,8 +63,12 @@ evaluators:
     weight: 0.7
   - type: llm-judge
     model: sonnet
-    rubric: |
-      Does the endpoint follow the project's conventions (routing, validation, error handling)?
+    criteria:                   # each judged met / not met; or a single free-form `rubric:` instead
+      - name: Follows the routing conventions
+      - name: Validates input like the other endpoints
+      - name: Handles errors the project's way
+        description: Uses the shared error middleware and error codes, no ad-hoc responses.
+        weight: 2               # default 1
     weight: 0.3
 passThreshold: 0.8
 ```
@@ -270,7 +274,7 @@ the weighted mean; `passed = score ≥ passThreshold`.
 | Type | Behavior |
 |---|---|
 | `command` | Runs a shell command in the workspace. Exit 0 → 1, else 0; if the last stdout line is JSON `{"score": x}`, x is used (partial credit). |
-| `llm-judge` | Runs the judge (claude-code, `-p`, JSON output) with the task, the rubric, the agent's diff and — if present — the reference diff (`initialState..endState.ref`) and `expected`. Returns `{score, reason}`. The cost is recorded separately (`evalUsage`) so it doesn't pollute the candidate's cost. |
+| `llm-judge` | Runs the judge (claude-code, `-p`, JSON output) with the task, its `criteria` (or `rubric`), the agent's diff and — if present — the reference diff (`initialState..endState.ref`) and `expected`. With `criteria`, one judge call answers met / not met, with a reason, for each criterion: the score is the weighted share met, and the result keeps every verdict (`criteria: [{name, weight, passed, reason}]`), so the dashboard and `crowd run` show which criteria a run failed and each candidate's pass rate per criterion. With a single free-form `rubric`, it returns `{score, reason}`. The cost is recorded separately (`evalUsage`) so it doesn't pollute the candidate's cost. |
 
 Later: `composite` presets, `diff-similarity`, per-evaluator thresholds (a hard
 gate such as "tests must pass").
@@ -293,7 +297,9 @@ concurrent contributors never produce merge conflicts.
   "score": 0.85,
   "passed": true,
   "evaluators": [ { "type": "command", "weight": 0.7, "score": 1 },
-                  { "type": "llm-judge", "weight": 0.3, "score": 0.5, "reason": "…" } ],
+                  { "type": "llm-judge", "weight": 0.3, "score": 0.5, "reason": "…",
+                    "criteria": [ { "name": "Follows the routing conventions", "weight": 1, "passed": true, "reason": "…" },
+                                  { "name": "Handles errors the project's way", "weight": 1, "passed": false, "reason": "…" } ] } ],
   "usage": { "inputTokens": 41200, "outputTokens": 1800, "cacheReadTokens": 350000,
              "cacheCreationTokens": 40000, "costUsd": 1.42,
              "peakContextTokens": 61000,  // largest single-call prompt; null/absent if unknown or older
@@ -313,7 +319,8 @@ concurrent contributors never produce merge conflicts.
 **excluded** from success metrics and shown separately.
 
 **Egress levels** (per case, capped by the project config `maxEgress`):
-`metrics` (default) < `judgment` (judge reasons) < `diff` < `transcript`.
+`metrics` (default) < `judgment` (judge reasons) < `diff` < `transcript`. Criterion verdicts
+(met or not) are metrics; their reasons need `judgment`.
 
 ## Metrics (dashboard)
 

@@ -138,8 +138,10 @@ Look at the registry (`$CROWDBENCH_REGISTRY/evals/`, `crowd list --all`):
   of its own and every case would test something different. Don't put hints
   about how to do it well in the prompt: that's what the skills are compared on.
   The eval file is shared with every contributor, so project names, paths and
-  criteria stay in the case. Leave `run` out of command evaluators so they run
-  the case's `test`. Ask which candidates to
+  project-specific criteria stay in the case. Give the judge a `criteria` list
+  rather than one `rubric`: one short, generic check per item (e.g. "Reuses
+  existing helpers"), so results show which ones each run missed. Leave `run`
+  out of command evaluators so they run the case's `test`. Ask which candidates to
   compare and which is the baseline. List existing ones in
   `$CROWDBENCH_REGISTRY/candidates/` (subfolders included), and create candidate
   files for new skill versions if needed, next to the skill's other candidates. Start with `status: open`, `version: 1`.

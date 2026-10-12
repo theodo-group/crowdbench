@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Result } from '../src/schema.js';
-import { candidateStats, pairedDelta, percentile, summarizeEval, verdict, wilson } from '../src/stats.js';
+import { candidateStats, criterionStats, pairedDelta, percentile, summarizeEval, verdict, wilson } from '../src/stats.js';
 
 function result(over: Partial<Omit<Result, 'candidate'>> & { candidate: string; caseId: string }): Result {
   const { candidate, caseId, ...rest } = over;
@@ -109,5 +109,26 @@ describe('verdict', () => {
     const v = verdict({ ...candidateStats('a', a), skillUseRate: 0 }, candidateStats('b', b), pairedDelta(a, b));
     expect(v.kind).toBe('inconclusive');
     expect(v.caveats.join(' ')).toMatch(/overlap.*only 3 runs.*never loaded/);
+  });
+});
+
+describe('criterionStats', () => {
+  const judged = (passed: [boolean, boolean], status: Result['status'] = 'completed') =>
+    result({
+      candidate: 'a',
+      caseId: 'x',
+      status,
+      evaluators: [{ type: 'llm-judge', weight: 1, score: 0, criteria: [
+        { name: 'docs', weight: 1, passed: passed[0] },
+        { name: 'style', weight: 1, passed: passed[1] },
+      ] }],
+    });
+
+  it('counts how often each criterion was met, leaving out broken runs', () => {
+    expect(criterionStats([judged([true, false]), judged([true, true]), judged([false, false], 'eval_error')])).toEqual([
+      { name: 'docs', judged: 2, passes: 2, rate: 1 },
+      { name: 'style', judged: 2, passes: 1, rate: 0.5 },
+    ]);
+    expect(candidateStats('a', [judged([false, true])]).criteria.map((c) => c.passes)).toEqual([0, 1]);
   });
 });

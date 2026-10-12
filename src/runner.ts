@@ -288,9 +288,15 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
 /** Strips everything the egress level doesn't allow to leave the machine. */
 export async function applyEgress(full: Result, diff: string, transcriptPath: string): Promise<Result> {
   const level = full.egress;
-  const out: Result = { ...full, evaluators: full.evaluators.map((e) => ({ ...e })) };
+  const out: Result = {
+    ...full,
+    evaluators: full.evaluators.map((e) => ({ ...e, ...(e.criteria ? { criteria: e.criteria.map((c) => ({ ...c })) } : {}) })),
+  };
   if (!egressAllows(level, 'judgment')) {
-    for (const e of out.evaluators) delete e.reason;
+    for (const e of out.evaluators) {
+      delete e.reason;
+      for (const c of e.criteria ?? []) delete c.reason;
+    }
     if (out.error) out.error = out.status; // infra messages may contain code or paths
   }
   const details: Result['details'] = {};

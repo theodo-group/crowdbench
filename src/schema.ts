@@ -19,16 +19,43 @@ export const CommandEvaluator = z.object({
   timeoutSec: z.number().positive().default(600),
 });
 
+/** One thing the judge checks, met or not: results record each one, so failures show up criterion by criterion. */
+export const Criterion = z.object({
+  // Short label, shown in results and aggregated across runs: keep it stable within a version.
+  name: z.string().min(1),
+  // What the judge checks, when the name alone isn't enough.
+  description: z.string().optional(),
+  weight: z.number().positive().default(1),
+});
+export type Criterion = z.infer<typeof Criterion>;
+
 export const JudgeEvaluator = z.object({
   type: z.literal('llm-judge'),
   model: z.string().default('sonnet'),
-  rubric: z.string(),
+  // Either one free-form rubric (score in [0,1]) or a list of criteria (score = weighted share met).
+  rubric: z.string().optional(),
+  criteria: z.array(Criterion).min(1).optional(),
   weight: z.number().positive().default(1),
   timeoutSec: z.number().positive().default(300),
 });
 
 export const Evaluator = z.discriminatedUnion('type', [CommandEvaluator, JudgeEvaluator]);
 export type Evaluator = z.infer<typeof Evaluator>;
+
+const Evaluators = z
+  .array(Evaluator)
+  .min(1)
+  .superRefine((evs, ctx) => {
+    evs.forEach((ev, i) => {
+      if (ev.type !== 'llm-judge') return;
+      if ((ev.rubric === undefined) === (ev.criteria === undefined)) {
+        ctx.addIssue({ code: 'custom', path: [i], message: 'llm-judge needs either `rubric` or `criteria`, not both' });
+      }
+      const names = (ev.criteria ?? []).map((c) => c.name);
+      const dup = names.find((n, j) => names.indexOf(n) !== j);
+      if (dup) ctx.addIssue({ code: 'custom', path: [i, 'criteria'], message: `duplicate criterion name: ${dup}` });
+    });
+  });
 
 export const EvalDef = z.object({
   id,
@@ -46,7 +73,7 @@ export const EvalDef = z.object({
       maxCostUsd: z.number().positive().optional(),
     })
     .default({}),
-  evaluators: z.array(Evaluator).min(1),
+  evaluators: Evaluators,
   passThreshold: z.number().min(0).max(1).default(1),
 });
 export type EvalDef = z.infer<typeof EvalDef>;
@@ -137,12 +164,21 @@ export interface Usage {
   contextWindow: number | null;
 }
 
+export interface CriterionResult {
+  name: string;
+  weight: number;
+  passed: boolean;
+  reason?: string;
+}
+
 export interface EvaluatorResult {
   type: Evaluator['type'];
   weight: number;
   score: number;
   reason?: string;
   error?: string;
+  /** Per-criterion verdicts of a judge with `criteria`, in definition order. */
+  criteria?: CriterionResult[];
 }
 
 export interface Result {
