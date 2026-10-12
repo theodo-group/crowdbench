@@ -208,7 +208,11 @@ There is no default and no environment variable.
     `sandbox.allowedDomains` (e.g. a package registry).
 
   Needs ripgrep (macOS), or bubblewrap + socat + ripgrep with unprivileged user
-  namespaces (Linux). The CLI probes the sandbox before running anything.
+  namespaces (Linux). The CLI probes the sandbox before running anything, including
+  `claude --version` confined like a trial: a `claude` on `PATH` that is a wrapper needing
+  files under `$HOME` (a gateway or version-manager shim) fails there, not as a
+  `harness_error` per trial. `CROWDBENCH_CLAUDE_BIN` points to the real binary; it also keeps
+  such gateways out of `--sandbox none` runs, where they would silently alter the traffic.
   Still a research preview upstream (0.0.x, pinned).
 - **`docker`**: CrowdBench stays on the host; each confined process (`setup`, the
   agent, a `command` evaluator, the judge) runs in its own `docker run` of the

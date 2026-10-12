@@ -41,6 +41,8 @@ export interface OsSandboxOptions {
   allowedDomains: string[];
   /** Toolchains confined processes must read (node, claude, the project's runtimes). */
   readPaths: string[];
+  /** Commands that must run confined (e.g. `claude --version`), checked once before any trial. */
+  probes?: string[][];
 }
 
 export interface FsPolicy {
@@ -95,13 +97,19 @@ export async function createOsSandbox(opts: OsSandboxOptions): Promise<Sandbox> 
     },
     close: () => SandboxManager.reset(),
   };
-  // Fail here rather than as a harness_error in every trial (e.g. user namespaces disabled on Linux).
+  // Fail here rather than as a harness_error in every trial (e.g. user namespaces disabled on Linux,
+  // or a `claude` on PATH that is a wrapper needing files under $HOME).
   const probeDir = await mkdtemp(join(tmpdir(), 'crowdbench-probe-'));
   try {
-    const r = await sandbox.confine([await realpath(probeDir)])('true', [], { timeoutSec: 60 });
-    if (r.code !== 0) {
-      await sandbox.close();
-      throw new Error(`--sandbox os cannot start a sandboxed process: ${(r.stderr || r.stdout).trim().slice(0, 500)}`);
+    const dir = await realpath(probeDir);
+    for (const [cmd, ...args] of [['true'], ...(opts.probes ?? [])]) {
+      // Like trials: in the trial dir, with its own HOME (the project and the contributor's home are unreadable).
+      const r = await sandbox.confine([dir])(cmd!, args, { cwd: dir, timeoutSec: 60, env: { ...process.env, HOME: dir } });
+      if (r.code !== 0) {
+        await sandbox.close();
+        const what = cmd === 'true' ? 'start a sandboxed process' : `run \`${[cmd, ...args].join(' ')}\``;
+        throw new Error(`--sandbox os cannot ${what}: ${(r.stderr || r.stdout).trim().slice(0, 500)}`);
+      }
     }
   } finally {
     await rm(probeDir, { recursive: true, force: true });

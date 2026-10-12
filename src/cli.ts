@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDockerSandbox, IN_CONTAINER } from './docker.js';
 import { CLAUDE_BIN } from './harness/claude-code.js';
@@ -21,6 +21,7 @@ import type { Result } from './schema.js';
 import { serve } from './server.js';
 import { buildSiteData, loadSiteConfig, renderSite } from './site.js';
 import { candidateStats } from './stats.js';
+import { findOnPath } from './util.js';
 
 const USAGE = `crowd (short for crowdbench) — CrowdBench, distributed evals of skills, agents, harnesses and models
 
@@ -86,6 +87,13 @@ async function openSandbox(project: Project): Promise<Sandbox> {
     privateDirs: [projectDir, registryDir],
     allowedDomains: project.config.sandbox.allowedDomains,
     readPaths: [...(await toolchainPaths([CLAUDE_BIN])), ...project.config.sandbox.allowRead],
+    probes: [[CLAUDE_BIN, '--version']],
+  }).catch((err) => {
+    if (!String(err).includes(`run \`${CLAUDE_BIN} `)) throw err;
+    throw new Error(
+      `${(err as Error).message}\n${CLAUDE_BIN} is ${isAbsolute(CLAUDE_BIN) ? 'that file' : (findOnPath(CLAUDE_BIN) ?? 'not on PATH')}. If that is a wrapper ` +
+        '(a gateway or version manager shim), set CROWDBENCH_CLAUDE_BIN to the real Claude Code binary.',
+    );
   });
 }
 
