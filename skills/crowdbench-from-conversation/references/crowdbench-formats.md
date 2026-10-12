@@ -17,8 +17,12 @@ test: npm test -- invoices       # tests the result; run by the eval's command e
                                  # (checks that must stay hidden: .crowdbench/checks/<case id>/, see below)
 endState:
   ref: e4f5g6h                   # reference solution commit (needed for the self-check; its diff goes to the judge)
-  expected: |                    # shown to the LLM judge only
+  expected: |                    # shown to the LLM judge only: context, what is not graded
     What a good result must do / must not do.
+  criteria:                      # optional, this case's own judge checks, each reported met / not met;
+    - name: Reuses formatMoney   # needs an eval judge with `criteria`; names must differ from the eval's
+      description: Amounts are formatted with the existing src/money.js helper.
+      weight: 2                  # default 1; e.g. 2 for must-haves, 0.5 for nice-to-haves
 egress: metrics                  # what may be shared: metrics | judgment | diff | transcript
 ```
 
@@ -30,6 +34,7 @@ Rules enforced by the runner:
 - the case hash covers that directory: edit a check and earlier results no longer count;
 - every eval `vars` entry must be provided by the case;
 - a case needs `test` when the eval has a command evaluator without `run`;
+- case `criteria` need an eval judge with `criteria`; they're shared as "case criterion N" below `judgment` egress;
 - `crowd check <case>` must pass: command evaluators fail on `initialState` and pass on `ref`.
 
 ## Project config: `<project>/.crowdbench/config.yaml`

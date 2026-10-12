@@ -78,6 +78,14 @@ export function evalForCase(registry: Registry, kase: CaseDef): Loaded<EvalDef> 
   if (kase.test === undefined && loaded.def.evaluators.some((e) => e.type === 'command' && e.run === undefined)) {
     throw new Error(`case ${kase.id}: eval ${ref.id} runs the case's tests, but the case has no \`test\` command`);
   }
+  if (kase.endState.criteria) {
+    const judge = loaded.def.evaluators.find((e) => e.type === 'llm-judge' && e.criteria);
+    if (!judge || judge.type !== 'llm-judge') {
+      throw new Error(`case ${kase.id}: has criteria, but eval ${ref.id} has no llm-judge with \`criteria\` to add them to`);
+    }
+    const clash = kase.endState.criteria.find((c) => judge.criteria!.some((e) => e.name === c.name));
+    if (clash) throw new Error(`case ${kase.id}: criterion "${clash.name}" is already one of eval ${ref.id}'s criteria`);
+  }
   return loaded;
 }
 
@@ -234,6 +242,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
           diff,
           referenceDiff: refDiff,
           expected: caseDef.endState.expected,
+          caseCriteria: caseDef.endState.criteria,
         });
         evaluators = outcome.evaluators;
         score = outcome.score;
@@ -295,7 +304,11 @@ export async function applyEgress(full: Result, diff: string, transcriptPath: st
   if (!egressAllows(level, 'judgment')) {
     for (const e of out.evaluators) {
       delete e.reason;
-      for (const c of e.criteria ?? []) delete c.reason;
+      let n = 0;
+      for (const c of e.criteria ?? []) {
+        delete c.reason;
+        if (c.fromCase) c.name = `case criterion ${++n}`; // written by the project, may name its code
+      }
     }
     if (out.error) out.error = out.status; // infra messages may contain code or paths
   }

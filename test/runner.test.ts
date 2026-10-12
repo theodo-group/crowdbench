@@ -173,6 +173,16 @@ describe('evalForCase', () => {
     const { test: _, ...kase } = project.cases.get('slugify')!.def;
     expect(() => evalForCase(registry, kase)).toThrow(/no `test` command/);
   });
+
+  it('accepts case criteria only with a criteria judge, and without reusing its names', async () => {
+    const { registry, project } = await setup();
+    const base = project.cases.get('slugify')!.def;
+    const kase = (names: string[]) => ({ ...base, endState: { ...base.endState, criteria: names.map((name) => ({ name, weight: 1 })) } });
+    expect(() => evalForCase(registry, kase(['HTMX shell']))).toThrow(/no llm-judge with `criteria`/);
+    registry.evals.get('add-string-helper')!.def.evaluators.push({ type: 'llm-judge', model: 'haiku', weight: 1, timeoutSec: 60, criteria: [{ name: 'Docs', weight: 1 }] });
+    expect(() => evalForCase(registry, kase(['HTMX shell']))).not.toThrow();
+    expect(() => evalForCase(registry, kase(['Docs']))).toThrow(/already one of/);
+  });
 });
 
 describe('applyEgress', () => {
@@ -184,5 +194,17 @@ describe('applyEgress', () => {
     expect(criteria[0]!.reason).toBe('no JSDoc in src/secret.js');
     const judged = await applyEgress({ ...full, egress: 'judgment' }, '', '/nonexistent');
     expect(judged.evaluators[0]!.criteria![0]!.reason).toBe('no JSDoc in src/secret.js');
+  });
+
+  it("publishes a case's own criteria by number only below judgment", async () => {
+    const criteria = [
+      { name: 'docs', weight: 1, passed: true },
+      { name: 'Uses the billing-v2 HTMX shell', weight: 2, passed: false, fromCase: true },
+    ];
+    const full = { egress: 'metrics', evaluators: [{ type: 'llm-judge', weight: 1, score: 0, criteria }] } as any;
+    const out = await applyEgress(full, '', '/nonexistent');
+    expect(out.evaluators[0]!.criteria!.map((c) => c.name)).toEqual(['docs', 'case criterion 1']);
+    expect((await applyEgress({ ...full, egress: 'judgment' }, '', '/nonexistent')).evaluators[0]!.criteria![1]!.name)
+      .toBe('Uses the billing-v2 HTMX shell');
   });
 });

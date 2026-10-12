@@ -89,7 +89,11 @@ repo could act on:
 Separately, write down the **quality criteria** the conversation revealed: every
 time the user pushed back, asked for a redo or rejected an approach, there is
 a criterion ("must not change the public API", "reuse `formatMoney`", "no new
-dependencies"). These go into the case's `expected`, which only the judge sees.
+dependencies"). Only the judge sees them. If the eval's judge has `criteria`, make
+each one a case criterion (`endState.criteria`: a short `name`, a `description`
+if needed, weight 2 for must-haves and 0.5 for nice-to-haves), so results show
+which ones each run missed; otherwise they go into the case's `expected`. Context
+the judge needs, and what must not be graded, stays in `expected`.
 
 Keep the task and `expected` consistent: the judge must not grade on anything
 the task doesn't ask for or clearly imply. If the user required something

@@ -260,15 +260,16 @@
     return `<ol class="criteria">${ev.criteria.map((c) => `<li><strong>${esc(c.name)}</strong>${c.description ? `: ${esc(c.description.trim())}` : ''}${ev.criteria.some((x) => x.weight !== 1) ? ` <span class="muted">(${Math.round((c.weight / total) * 100)}%)</span>` : ''}</li>`).join('')}</ol>`;
   }
 
-  function criteriaTable(summary, names) {
-    const crit = [...new Set(summary.candidates.flatMap((c) => (c.criteria ?? []).map((x) => x.name)))];
+  // On the eval page, only the eval's criteria: each case adds its own, shown on the case page.
+  function criteriaTable(summary, names, { withCase = false } = {}) {
+    const crit = [...new Set(summary.candidates.flatMap((c) => (c.criteria ?? []).filter((x) => withCase || !x.fromCase).map((x) => x.name)))];
     if (!crit.length) return '';
     const rows = crit.map((name) => `<tr><td>${esc(name)}</td>${summary.candidates.map((c) => {
       const v = (c.criteria ?? []).find((x) => x.name === name);
       return `<td>${v ? `<span class="${v.passes === v.judged ? 'pass' : v.passes === 0 ? 'fail' : ''}">${v.passes} of ${v.judged}</span><small>${pct(v.rate)}</small>` : '<span class="muted">not judged</span>'}</td>`;
     }).join('')}</tr>`).join('');
     return `<h2>Criteria</h2>
-      <p class="lede">What the AI grader checked, criterion by criterion: where candidates fall short.</p>
+      <p class="lede">What the AI grader checked, criterion by criterion: where candidates fall short.${withCase ? ' Includes the criteria of this case.' : ' Cases can add their own: see each case.'}</p>
       <div class="scroll"><table><thead><tr><th>Criterion</th>${names.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
       <p class="explain">Each cell: valid runs that met the criterion out of those judged on it.</p>`;
   }
@@ -614,6 +615,7 @@
           ${lc.test ? `<dt>Tests</dt><dd><code>${esc(lc.test)}</code><br><span class="muted">Run on the agent's result by the eval's command evaluators. The case's checks (<code>.crowdbench/checks/${esc(lc.id)}/</code>) are copied in after the agent finishes.</span></dd>` : ''}
           <dt>Setup commands</dt><dd>${lc.setup.length ? lc.setup.map((x) => `<code>${esc(x)}</code>`).join('<br>') : '<span class="muted">none</span>'}</dd>
           ${lc.endState.expected ? `<dt>Expected result</dt><dd>${esc(lc.endState.expected)}</dd>` : ''}
+          ${lc.endState.criteria ? `<dt>Criteria</dt><dd>${criteriaList({ criteria: lc.endState.criteria })}<span class="muted">Judged with the eval's criteria. Shared as "case criterion N" unless the case shares judge reasons.</span></dd>` : ''}
           <dt>Values</dt><dd>${Object.entries(lc.vars).map(([k, v]) => `<code>${esc(k)}</code>: ${esc(v)}`).join('<br>') || '–'}</dd>
           <dt>Shared with the registry</dt><dd>${esc(EGRESS[lc.egress])}</dd>
           <dt>Self-check</dt><dd>${check ? `<span class="${check.passed ? 'pass' : 'fail'}">${check.passed ? 'Passed' : 'Failed'}</span> on ${esc(when(check.at))}: ${esc(check.message)}${lc.checked ? '' : ' <span class="warn">(outdated: the case or eval changed since)</span>'}`
@@ -629,6 +631,7 @@
       <p class="muted">Contributed by ${esc(caseOwner(caseId))}.</p>
       <h2>How each candidate did</h2>
       ${candRows ? `<div class="scroll"><table><thead><tr><th>Candidate</th><th>Passed</th><th>Avg score</th><th>Cost per run</th><th>Median time</th></tr></thead><tbody>${candRows}</tbody></table></div>` : '<p class="empty">No runs yet.</p>'}
+      ${criteriaTable(s, s.candidates.map((c) => candLink(meta, c.candidate)), { withCase: true })}
       ${definition}
       <h2>Runs</h2>
       ${runsTable(meta, runs, { showCase: false })}`;

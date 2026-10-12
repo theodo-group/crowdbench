@@ -123,7 +123,15 @@ endState:
   ref: e4f5g6h                  # reference solution (optional): the self-check must pass here, the judge sees its diff
   expected: |                   # optional free-text expectation, given to the judge
     A new route in src/routes/invoices.js with input validation.
+  criteria:                     # optional: this case's own checks, judged after the eval's criteria
+    - name: Validates with the shared zod schemas
+      weight: 2
 ```
+
+Case `criteria` need an eval whose judge has `criteria`: they are added to the first such
+judge and scored with the eval's own. Their names describe the project, so a result shares
+them only at `judgment` egress; below, they read "case criterion 1", "case criterion 2"…
+The dashboard's eval page aggregates only the eval's criteria; a case page shows both.
 
 The case id seen by the registry is `<contributor>/<case id>` plus a **case
 hash** (hash of the case file). The commits, vars and paths never leave the

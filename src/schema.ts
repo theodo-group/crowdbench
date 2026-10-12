@@ -107,6 +107,8 @@ export const CaseDef = z.object({
         .never({ invalid_type_error: 'hiddenFiles is gone: put the checks in .crowdbench/checks/<case id>/ (copied in after the agent stops) and point `test` at them' })
         .optional(),
       expected: z.string().optional(),
+      // Case-specific criteria, judged with the eval's criteria. Names leave the machine only at `judgment` egress.
+      criteria: z.array(Criterion).min(1).optional(),
     })
     .default({}),
   egress: Egress.default('metrics'),
@@ -169,6 +171,8 @@ export interface CriterionResult {
   weight: number;
   passed: boolean;
   reason?: string;
+  /** Comes from the case, not the eval: below `judgment` egress its name is replaced by "case criterion N". */
+  fromCase?: true;
 }
 
 export interface EvaluatorResult {

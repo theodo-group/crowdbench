@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { claudePrint } from '../harness/claude-code.js';
 import { addUsage, emptyUsage } from '../harness/types.js';
 import type { Exec } from '../sandbox.js';
-import type { CommandEvaluator, CriterionResult, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
+import type { CommandEvaluator, Criterion, CriterionResult, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
 import { renderTemplate, truncate } from '../util.js';
 
 export interface EvalContext {
@@ -18,6 +18,8 @@ export interface EvalContext {
   diff: string;
   referenceDiff?: string;
   expected?: string;
+  /** The case's own criteria, judged after the eval's by its first judge with criteria. */
+  caseCriteria?: Criterion[];
   /** Runs command evaluators and the judge, confined by the sandbox. */
   exec: Exec;
 }
@@ -91,7 +93,10 @@ export function judgePrompt(ev: z.infer<typeof JudgeEvaluator>, ctx: EvalContext
   } else {
     sections.push(`## Grading rubric\n\n${ev.rubric}`);
   }
-  if (ctx.expected) sections.push(`## Expected result\n\n${ctx.expected}`);
+  if (ctx.expected) {
+    const note = ev.criteria ? 'Context for the criteria above; never fail a criterion over a point it says is not graded.\n\n' : '';
+    sections.push(`## Expected result\n\n${note}${ctx.expected}`);
+  }
   if (ctx.referenceDiff) {
     sections.push(
       '## Reference solution (one acceptable solution; other correct approaches are fine)\n\n' +
@@ -117,7 +122,13 @@ export function parseVerdict(ev: z.infer<typeof JudgeEvaluator>, verdict: any): 
   const criteria: CriterionResult[] = ev.criteria.map((c, i) => {
     const a = answers.find((x: any) => x?.id === i + 1);
     if (typeof a?.passed !== 'boolean') throw new Error(`judge gave no verdict for criterion ${i + 1} (${c.name})`);
-    return { name: c.name, weight: c.weight, passed: a.passed, reason: String(a.reason ?? '') };
+    return {
+      name: c.name,
+      weight: c.weight,
+      passed: a.passed,
+      reason: String(a.reason ?? ''),
+      ...((c as { fromCase?: true }).fromCase ? { fromCase: true as const } : {}),
+    };
   });
   const total = criteria.reduce((s, c) => s + c.weight, 0);
   const met = criteria.filter((c) => c.passed);
@@ -163,10 +174,19 @@ export async function runJudge(
   }
 }
 
+/** Adds the case's criteria to the eval's first judge with criteria, marked as coming from the case. */
+export function withCaseCriteria(evaluators: Evaluator[], caseCriteria: Criterion[] = []): Evaluator[] {
+  const i = evaluators.findIndex((e) => e.type === 'llm-judge' && e.criteria);
+  const judge = evaluators[i];
+  if (!caseCriteria.length || judge?.type !== 'llm-judge') return evaluators;
+  const criteria = [...judge.criteria!, ...caseCriteria.map((c) => ({ ...c, fromCase: true as const }))];
+  return evaluators.map((e, j) => (j === i ? { ...judge, criteria } : e));
+}
+
 export async function runEvaluators(evaluators: Evaluator[], ctx: EvalContext): Promise<EvaluationOutcome> {
   const results: EvaluatorResult[] = [];
   let usage = emptyUsage();
-  for (const ev of evaluators) {
+  for (const ev of withCaseCriteria(evaluators, ctx.caseCriteria)) {
     try {
       if (ev.type === 'command') results.push(await runCommand(ev, ctx));
       else {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { judgePrompt, parseVerdict, type EvalContext } from '../src/evaluators/index.js';
-import { JudgeEvaluator } from '../src/schema.js';
+import { judgePrompt, parseVerdict, withCaseCriteria, type EvalContext } from '../src/evaluators/index.js';
+import { Evaluator, JudgeEvaluator } from '../src/schema.js';
 
 const judge = JudgeEvaluator.parse({
   type: 'llm-judge',
@@ -40,5 +40,25 @@ describe('llm-judge with criteria', () => {
     expect(judgePrompt(rubric, ctx)).toContain('## Grading rubric\n\nBe good.');
     expect(parseVerdict(rubric, { score: 1.4, reason: 'ok' })).toEqual({ score: 1, reason: 'ok' });
     expect(() => parseVerdict(rubric, {})).toThrow('judge returned no score');
+  });
+});
+
+describe('case criteria', () => {
+  const command = Evaluator.parse({ type: 'command' });
+
+  it("are judged after the eval's, by its first judge with criteria, marked as the case's", () => {
+    const [cmd, j] = withCaseCriteria([command, judge, judge], [{ name: 'HTMX shell', weight: 2 }]);
+    expect(cmd).toBe(command);
+    const criteria = (j as typeof judge).criteria!;
+    expect(criteria.map((c) => c.name)).toEqual(['Has JSDoc', 'Matches style', 'HTMX shell']);
+    const r = parseVerdict(j as typeof judge, { criteria: [1, 2, 3].map((id) => ({ id, passed: id !== 3, reason: '' })) });
+    expect(r.criteria![2]).toEqual({ name: 'HTMX shell', weight: 2, passed: false, reason: '', fromCase: true });
+    expect(r.criteria![0]!.fromCase).toBeUndefined();
+    expect(r.score).toBe(4 / 6);
+  });
+
+  it('leave evaluators alone when there are none', () => {
+    const evs = [command, judge];
+    expect(withCaseCriteria(evs, undefined)).toBe(evs);
   });
 });

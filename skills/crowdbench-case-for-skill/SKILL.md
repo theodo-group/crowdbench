@@ -118,9 +118,13 @@ Name what the user or the original work required; never how to do it, and never
 code from `ref`. Hints about the approach are exactly what the skill is being
 compared on. Render the prompt and read it as the agent would.
 
-**Expected** (seen only by the judge): concrete must / credit / not-graded
-points drawn from the reference and from what the project cares about.
-Nothing the rendered prompt doesn't ask for or clearly imply.
+**Expected and criteria** (seen only by the judge): concrete must / credit /
+not-graded points drawn from the reference and from what the project cares
+about. Nothing the rendered prompt doesn't ask for or clearly imply. If the
+eval's judge has `criteria`, write the must and credit points as case
+`endState.criteria` (short `name`, `description` if needed, weight 2 for musts,
+0.5 for credit) so results show which ones each run missed; keep context and
+not-graded points in `expected`.
 
 **Grading**, deterministic first:
 

@@ -62,6 +62,8 @@ export interface CandidateStats {
 
 export interface CriterionStats {
   name: string;
+  /** A case's own criterion (see CriterionResult.fromCase). */
+  fromCase?: true;
   judged: number;
   passes: number;
   rate: number;
@@ -72,7 +74,7 @@ export function criterionStats(results: Result[]): CriterionStats[] {
   const by = new Map<string, CriterionStats>();
   for (const r of results.filter((r) => !INFRA.has(r.status))) {
     for (const c of r.evaluators.flatMap((e) => e.criteria ?? [])) {
-      const s = by.get(c.name) ?? { name: c.name, judged: 0, passes: 0, rate: 0 };
+      const s = by.get(c.name) ?? { name: c.name, ...(c.fromCase ? { fromCase: true as const } : {}), judged: 0, passes: 0, rate: 0 };
       s.judged++;
       if (c.passed) s.passes++;
       s.rate = s.passes / s.judged;
