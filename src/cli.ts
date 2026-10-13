@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDockerSandbox, IN_CONTAINER } from './docker.js';
 import { CLAUDE_BIN } from './harness/claude-code.js';
 import { isChecked, loadProject, parseEvalRef, type Project, writeCheck } from './project.js';
-import { loadRegistry, loadResults, type Registry, writeRegistryResult } from './registry.js';
+import { loadRegistry, loadResults, type Registry, registryResultPath, writeRegistryResult } from './registry.js';
 import {
   caseFullId,
   checkCase,
@@ -16,6 +16,7 @@ import {
   type ResolvedCandidate,
   resolveCandidate,
   runTrial,
+  trialToRerun,
 } from './runner.js';
 import { chooseSandbox, createOsSandbox, type Sandbox, toolchainPaths, unconfined } from './sandbox.js';
 import type { Result } from './schema.js';
@@ -32,6 +33,8 @@ Usage:
   crowd check <case>... | --all              self-check cases (initial fails, reference passes)
   crowd contribute <eval>[@version] [--trials N] [--candidate ID]... [--dry-run] [--force] [--allow-unchecked]
                                                run the missing trials, write results to the registry
+  crowd contribute <eval>[@version] --rerun RUN_ID...
+                                               run these results' trials again, replacing them (e.g. timeouts from sleep)
   crowd run --case ID --candidate ID [--trials N] [--keep]
                                                ad-hoc trials; results stay local (.crowdbench/local/runs)
   crowd serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
@@ -58,6 +61,7 @@ const { values: opts, positionals } = (() => {
         all: { type: 'boolean' },
         trials: { type: 'string' },
         candidate: { type: 'string', multiple: true },
+        rerun: { type: 'string', multiple: true },
         case: { type: 'string' },
         'dry-run': { type: 'boolean' },
         force: { type: 'boolean' },
@@ -296,24 +300,48 @@ async function cmdContribute() {
   const results = await loadResults(registryDir);
   const extra = trialsOption();
 
-  const plan: { caseId: string; candidate: ResolvedCandidate; trial: number; checked: boolean }[] = [];
-  for (const caseId of casesFor(registry, project, evalId)) {
-    const checked = await isChecked(project, caseId, evalLoaded.hash);
-    if (!checked && !opts['allow-unchecked']) {
-      console.error(`  ! skipping ${caseId}: not checked against this eval version — run \`crowd check ${caseId}\``);
-      continue;
+  type Planned = { caseId: string; candidate: ResolvedCandidate; trial: number; checked: boolean; replaces?: Result };
+  const plan: Planned[] = [];
+  const caseIds = casesFor(registry, project, evalId);
+  if (opts.rerun) {
+    if (extra !== undefined) throw new Error('--rerun runs the given trials only: drop --trials');
+    try {
+      for (const runId of new Set(opts.rerun)) {
+        const t = trialToRerun(results, evalLoaded, runId, project, caseIds, candidates);
+        if (!existsSync(registryResultPath(registryDir, t.replaces))) {
+          throw new Error(`--rerun ${runId}: expected at ${registryResultPath(registryDir, t.replaces)}`);
+        }
+        const checked = await isChecked(project, t.caseId, evalLoaded.hash);
+        if (!checked && !opts['allow-unchecked']) {
+          throw new Error(`--rerun ${runId}: ${t.caseId} is not checked against this eval version — run \`crowd check ${t.caseId}\``);
+        }
+        plan.push({ ...t, checked });
+      }
+    } catch (err) {
+      await sandbox?.close();
+      throw err;
     }
-    for (const candidate of candidates) {
-      const have = existingTrials(results, evalLoaded, caseFullId(project, caseId), candidate.def.id, candidate.hash).length;
-      const n = extra ?? Math.max(0, d.trialsPerCase - have);
-      for (let i = 1; i <= n; i++) plan.push({ caseId, candidate, trial: have + i, checked });
+  } else {
+    for (const caseId of caseIds) {
+      const checked = await isChecked(project, caseId, evalLoaded.hash);
+      if (!checked && !opts['allow-unchecked']) {
+        console.error(`  ! skipping ${caseId}: not checked against this eval version — run \`crowd check ${caseId}\``);
+        continue;
+      }
+      for (const candidate of candidates) {
+        const have = existingTrials(results, evalLoaded, caseFullId(project, caseId), candidate.def.id, candidate.hash).length;
+        const n = extra ?? Math.max(0, d.trialsPerCase - have);
+        for (let i = 1; i <= n; i++) plan.push({ caseId, candidate, trial: have + i, checked });
+      }
     }
   }
   // Interleave candidates so time-dependent effects (API load, rate limits) hit them evenly.
   plan.sort((a, b) => a.trial - b.trial || a.caseId.localeCompare(b.caseId));
 
   console.log(`${evalId}@${d.version}: ${plan.length} trial(s) to run`);
-  for (const p of plan) console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
+  for (const p of plan) {
+    console.log(`  ${p.caseId} × ${p.candidate.def.id} #${p.trial}${p.replaces ? ` (replaces ${p.replaces.runId}, ${p.replaces.status})` : ''}`);
+  }
   if (!sandbox || plan.length === 0) {
     await sandbox?.close();
     return;
@@ -326,8 +354,10 @@ async function cmdContribute() {
       console.log(`\n[${i + 1}/${plan.length}] ${p.caseId} × ${p.candidate.def.id} #${p.trial}`);
       const { result, artifactsDir } = await runTrial({ registry, project, caseId: p.caseId, candidate: p.candidate, trial: p.trial, checked: p.checked, sandbox, log, onStart: announce });
       const path = await writeRegistryResult(registryDir, result);
+      // Removed only once its replacement is written, so an interrupted rerun loses nothing.
+      if (p.replaces) await rm(registryResultPath(registryDir, p.replaces));
       printTrial(result, artifactsDir);
-      console.log(`    result: ${path}`);
+      console.log(`    result: ${path}${p.replaces ? ` (replaced ${p.replaces.runId})` : ''}`);
       done.push(result);
     }
   } finally {

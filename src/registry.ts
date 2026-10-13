@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import YAML from 'yaml';
 import type { z } from 'zod';
 import { Candidate, EvalDef, type Result } from './schema.js';
@@ -96,10 +96,13 @@ export async function loadResultFiles(dir: string): Promise<Result[]> {
   return out;
 }
 
+/** Where `contribute` writes a result in the registry clone. */
+export const registryResultPath = (registryDir: string, result: Result) =>
+  join(registryDir, 'results', result.eval.id, `${result.runId}.json`);
+
 export async function writeRegistryResult(registryDir: string, result: Result): Promise<string> {
-  const dir = join(registryDir, 'results', result.eval.id);
-  await mkdir(dir, { recursive: true });
-  const path = join(dir, `${result.runId}.json`);
+  const path = registryResultPath(registryDir, result);
+  await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(result, null, 2)}\n`);
   return path;
 }

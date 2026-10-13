@@ -112,6 +112,34 @@ export function existingTrials(
   );
 }
 
+/**
+ * The trial a recorded result stands for, to run again in its place (e.g. a timeout caused by the machine sleeping):
+ * same eval version, one of the project's cases, a candidate being run, unchanged since.
+ */
+export function trialToRerun(
+  results: Result[],
+  evalDef: Loaded<EvalDef>,
+  runId: string,
+  project: Project,
+  caseIds: string[],
+  candidates: ResolvedCandidate[],
+): { caseId: string; candidate: ResolvedCandidate; trial: number; replaces: Result } {
+  const old = results.find((r) => r.runId === runId);
+  if (!old) throw new Error(`--rerun ${runId}: no such result in the registry`);
+  const { id, version } = evalDef.def;
+  if (old.eval.id !== id || old.eval.version !== version) {
+    throw new Error(`--rerun ${runId}: a result of ${old.eval.id}@${old.eval.version}, not ${id}@${version}`);
+  }
+  const caseId = caseIds.find((c) => caseFullId(project, c) === old.case.id);
+  if (!caseId) throw new Error(`--rerun ${runId}: case ${old.case.id} is not one of this project's cases for ${id}`);
+  const candidate = candidates.find((c) => c.def.id === old.candidate.id);
+  if (!candidate) throw new Error(`--rerun ${runId}: candidate ${old.candidate.id} is not being run`);
+  if (candidate.hash !== old.candidate.hash) {
+    throw new Error(`--rerun ${runId}: ${candidate.def.id} has changed since, so the result no longer counts: run the missing trials instead`);
+  }
+  return { caseId, candidate, trial: old.trial, replaces: old };
+}
+
 export interface TrialOptions {
   registry: Registry;
   project: Project;

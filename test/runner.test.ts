@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
 import { loadProject } from '../src/project.js';
 import { loadRegistry } from '../src/registry.js';
-import { applyEgress, checkCase, evalForCase, existingTrials, resolveCandidate, runTrial } from '../src/runner.js';
+import { applyEgress, checkCase, evalForCase, existingTrials, resolveCandidate, runTrial, trialToRerun } from '../src/runner.js';
 import type { Sandbox } from '../src/sandbox.js';
 import { exec } from '../src/util.js';
 import { demoProject, testRegistry } from './helpers.js';
@@ -137,6 +137,23 @@ describe('runTrial', () => {
     expect(result.status).toBe('timeout');
     expect(result.passed).toBe(false);
     expect(result.evaluators).toEqual([]);
+  });
+
+  it('reruns a recorded trial in place, only for this eval version, case and unchanged candidate', async () => {
+    const { registry, project } = await setup();
+    const adapters = { 'claude-code': fakeAdapter('timeout') };
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v1', adapters);
+    const { result } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 2, checked: true });
+    const evalDef = registry.evals.get('add-string-helper')!;
+    const rerun = (results = [result], cases = ['slugify'], candidates = [candidate]) =>
+      trialToRerun(results, evalDef, result.runId, project, cases, candidates);
+
+    expect(rerun()).toMatchObject({ caseId: 'slugify', candidate, trial: 2, replaces: result });
+    expect(() => rerun([])).toThrow(/no such result/);
+    expect(() => rerun([{ ...result, eval: { ...result.eval, version: 99 } }])).toThrow(/not add-string-helper@/);
+    expect(() => rerun(undefined, [])).toThrow(/not one of this project's cases/);
+    expect(() => rerun(undefined, undefined, [])).toThrow(/is not being run/);
+    expect(() => rerun(undefined, undefined, [{ ...candidate, hash: 'other' }])).toThrow(/has changed since/);
   });
 
   it('candidate hash changes with the skill content', async () => {

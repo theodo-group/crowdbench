@@ -171,6 +171,12 @@ exactly the missing trials; `--trials` runs extra ones. There is no locking:
 two contributors running the same thing just produce more samples, which is
 harmless.
 
+A timeout is an outcome of the agent, so it counts as a trial. When it isn't
+one (the machine went to sleep mid-trial), `contribute --rerun <runId>...`
+runs those trials again — same case, candidate and trial number, only for the
+eval's current version, a local case and an unchanged candidate — and replaces
+each result file once its new result is written.
+
 Contributors can always run anything ad hoc (`crowd run --case X
 --candidate Y`) with results kept locally (`.crowdbench/results/`, gitignored), for
 iterating on a skill before proposing it.
