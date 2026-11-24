@@ -391,6 +391,8 @@
       { key: 'totalTime', label: 'Total time', get: (r) => r.time.totalSec, cell: (r) => dur(r.time.totalSec) },
       { key: 'turns', label: 'Turns', get: (r) => r.turns, cell: (r) => num(r.turns) },
       { key: 'toolCalls', label: 'Tool calls', get: (r) => r.toolCalls, cell: (r) => num(r.toolCalls) },
+      { key: 'exploration', label: 'Before 1st edit', td: () => 'nw', get: (r) => r.exploration?.promptTokens ?? null,
+        cell: (r) => `${num(r.exploration.calls)} calls, ${compact(r.exploration.promptTokens)}<small>tokens read, ${compact(r.exploration.contextTokens)} context</small>` },
       { key: 'tokens', label: 'Tokens', on: true, td: () => 'nw', get: (r) => tokensRead(r.usage),
         cell: (r) => `${num(tokensRead(r.usage))} / ${num(r.usage.outputTokens)}<small>read / written</small>` },
       { key: 'tokensRead', label: 'Tokens read', get: (r) => tokensRead(r.usage), cell: (r) => num(tokensRead(r.usage)) },
@@ -496,6 +498,9 @@
       { key: 'peakContext', label: 'Avg peak context', get: (c) => c.meanPeakContextTokens, cell: (c) => compact(c.meanPeakContextTokens) },
       { key: 'turns', label: 'Avg turns', get: (c) => c.meanTurns, cell: (c) => num(c.meanTurns) },
       { key: 'toolCalls', label: 'Avg tool calls', get: (c) => c.meanToolCalls, cell: (c) => num(c.meanToolCalls) },
+      { key: 'explorationCalls', label: 'Avg calls before 1st edit', get: (c) => c.meanExplorationCalls, cell: (c) => num(c.meanExplorationCalls) },
+      { key: 'explorationTokens', label: 'Avg tokens read before 1st edit', get: (c) => c.meanExplorationPromptTokens, cell: (c) => compact(c.meanExplorationPromptTokens) },
+      { key: 'explorationContext', label: 'Avg context at 1st edit', get: (c) => c.meanExplorationContextTokens, cell: (c) => compact(c.meanExplorationContextTokens) },
       { key: 'cases', label: 'Cases', get: (c) => c.cases },
       { key: 'contributors', label: 'Contributors', get: (c) => c.contributors?.length || null,
         cell: (c) => c.contributors.map(esc).join(', ') },
@@ -660,6 +665,7 @@
       <p>${candLink(meta, r.candidate.id)} on case ${caseLink(meta, r.case.id)}, run ${r.trial}, ${esc(when(r.startedAt))}.
         ${r.local ? 'Not published yet.' : `Published by ${esc(r.contributor)}; ${esc(EGRESS[r.egress])}.`}</p>
       ${STATUS[r.status] ? `<p class="warn">${esc(STATUS[r.status][1])}${r.error && r.error !== r.status ? ` ${esc(r.error)}` : ''}</p>` : ''}
+      ${r.rescoredAt ? `<p class="muted">Graded again on ${esc(when(r.rescoredAt))}, with the case's checks then; the agent's run is unchanged.</p>` : ''}
       <h2>Score</h2><div class="panel">${scoring}</div>
       <h2>Usage</h2>
       <div class="panel"><div class="stats">
@@ -670,6 +676,7 @@
         <div class="stat"><div class="v">${compact(peakOf(r))}</div><div class="k">peak context${peakOf(r) != null && windowOf(r) ? `, ${pct(peakOf(r) / windowOf(r))} of the ${compact(windowOf(r))} window` : ''}</div></div>
         <div class="stat"><div class="v">${dur(r.time.agentSec)}</div><div class="k">agent time (setup ${dur(r.time.setupSec)}, grading ${dur(r.time.evalSec)})</div></div>
         <div class="stat"><div class="v">${r.turns ?? '–'}</div><div class="k">turns, ${r.toolCalls ?? '–'} tool calls</div></div>
+        ${r.exploration ? `<div class="stat"><div class="v">${compact(r.exploration.promptTokens)}</div><div class="k">tokens read before the first edit (${r.exploration.calls} calls, ${r.exploration.toolCalls} tool calls, ${compact(r.exploration.contextTokens)} context)</div></div>` : ''}
         <div class="stat"><div class="v ${r.skillsInvoked?.length ? '' : 'warn'}">${r.skillsInvoked?.length ? r.skillsInvoked.map(esc).join(', ') : 'None'}</div><div class="k">skills the agent loaded</div></div>
       </div></div>
       <h2>Changes made by the agent</h2>

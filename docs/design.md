@@ -73,6 +73,13 @@ evaluators:
 passThreshold: 0.8
 ```
 
+The **eval hash**, recorded with every result and used to cache case self-checks, covers only what
+decides a trial's outcome: `prompt`, `vars`, `evaluators`, `passThreshold` and `limits`, read from the
+parsed definition (comments, formatting and written-out defaults don't change it). Adding a
+candidate, changing the baseline, `trialsPerCase`, `status` or `title` leaves it unchanged, so it
+neither resets checks nor mixes hashes on the dashboard. Trials are counted per eval *version*, so a
+hash change never discards results; it flags an edit made without a version bump.
+
 The prompt states the job; `vars` fill in only what depends on the repo (names,
 paths, the domain). A bare `{{task}}` prompt would leave the eval with no task of
 its own: every case would test something different under the same name. Keep
@@ -93,7 +100,22 @@ harness:
 model: sonnet                   # passed to the harness
 skills:
   - api-scaffolder@v2           # → registry skills/api-scaffolder/v2/
+setup:                          # optional: what the candidate brings beyond skills
+  - code-index build .          #   e.g. a prebuilt index of the workspace
 ```
+
+A candidate's `setup` runs in the workspace after the case's setup, before the agent starts: it
+prepares what the candidate brings that a skill directory can't, such as a code graph built from
+the workspace and the tool's own Claude Code integration. It comes from the registry, so it runs
+confined like the agent (`--sandbox os`: the trial dir, toolchains and the API only; `docker`: the
+CrowdBench image, so the tools it calls must be in `CROWDBENCH_IMAGE`), with the agent's `HOME` and
+without credentials. The tools it calls are the contributor's: a setup that pins a tool's version
+checks it and fails (`setup_error`) rather than measure another version. What it writes is the
+agent's starting state, committed with the case's setup output, so it is never in the agent's diff;
+files the agent will keep rewriting (an index it refreshes) go in `.git/info/exclude`. Its time is
+setup time, not agent time. Its commands are part of the candidate hash; a candidate without
+`setup` keeps the hash it had before the field existed. The public site never shows a comparison
+with a baseline whose setup differs.
 
 Candidates may be grouped in subdirectories (`candidates/laya/cc-opus-laya-v2.yaml`,
 `candidates/baselines/…`). Folders are only for browsing: evals and results refer to the
@@ -177,6 +199,17 @@ runs those trials again — same case, candidate and trial number, only for the
 eval's current version, a local case and an unchanged candidate — and replaces
 each result file once its new result is written.
 
+When a check turns out to be wrong (it failed correct work, or let wrong work pass), fix it, run
+`crowd check` again, then `crowd rescore <eval>`: for each of the project's results of the eval's
+current version whose case hash is older than the case, it rebuilds the agent's starting point
+(initial state, case setup, candidate setup), applies the agent's diff saved in
+`.crowdbench/local/runs/<run id>/diff.patch`, injects the current checks and runs the command
+evaluators again. The judge's verdicts are kept (it saw the same diff), and so are the agent's usage
+and time: only the grading changes. Each result is replaced in place (same run id) with the new case
+hash and `rescoredAt`. Trials whose candidate changed since, whose diff is gone or no longer applies, or
+that ended in a timeout or an infrastructure error are skipped. No model is called, so it costs no
+tokens.
+
 Contributors can always run anything ad hoc (`crowd run --case X
 --candidate Y`) with results kept locally (`.crowdbench/results/`, gitignored), for
 iterating on a skill before proposing it.
@@ -250,7 +283,7 @@ comparable environments apart.
 ```
 prepare   git archive initialState → /work, git init + commit "initial"
           install candidate skills into the harness's location
-setup     case.setup commands                        → setup_error on failure
+setup     case.setup commands, then candidate.setup  → setup_error on failure
 agent     harness adapter runs prompt (timeout, budget) → timeout | budget_exceeded | harness_error
 collect   git add -A; diff vs "initial"; usage from harness
 inject    replace .crowdbench/ with the case's checks (.crowdbench/checks/<case id>/)
@@ -325,9 +358,12 @@ concurrent contributors never produce merge conflicts.
   "evalUsage": { "costUsd": 0.08, "…": "…" },  // judge: contextWindow only, peakContextTokens null
   "time": { "setupSec": 21, "agentSec": 280, "evalSec": 25, "totalSec": 330 },
   "turns": 34,
+  "exploration": { "calls": 9, "toolCalls": 14, "promptTokens": 210000, "contextTokens": 38000 },
+                                  // up to the first file edit; null if none, absent in older results
   "sandbox": "os",                 // os | docker | none (absent in older results)
   "startedAt": "2026-09-27T10:12:03Z",
   "egress": "metrics",
+  "rescoredAt": "2026-09-28T09:00:00Z", // only when `crowd rescore` graded it again with newer checks
   "details": { }                  // only with egress ≥ judgment: judge reasoning, diff, transcript
 }
 ```
@@ -349,6 +385,9 @@ Per eval × candidate, over valid trials:
 - **cost**: mean per trial, and **cost per success** = total cost / passes,
 - **tokens**: input / output / cache, mean per trial,
 - **peak context**: mean of the per-trial peak prompt size, over trials that recorded it,
+- **exploration** (context building): model calls, prompt tokens summed over them, and the prompt
+  size when the agent first edits a file (Edit, Write, MultiEdit, NotebookEdit, or a shell command that
+  writes one: a redirect to a file, in-place sed/perl, tee, a script calling write), over trials that edited,
 - **time**: p50 / p90 of agent time,
 - **delta vs baseline**, paired by case: only cases where both candidates have
   valid trials, so a harder case mix does not bias the comparison.

@@ -97,6 +97,8 @@ id: cc-sonnet-my-skill-v2
 harness: { type: claude-code, args: [] }
 model: sonnet
 skills: [my-skill@v2]            # → <registry>/skills/my-skill/v2/SKILL.md
+setup:                           # optional: run after the case's setup, confined like the agent, no credentials
+  - code-index build .           # e.g. a prebuilt index; its output is the start state, never the agent's diff
 ```
 
 ## CLI (`bin/crowd`, host-native Node CLI)

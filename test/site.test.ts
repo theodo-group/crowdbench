@@ -101,11 +101,16 @@ it('compares each candidate with the baseline, over valid runs', async () => {
 /** Adds an in-memory candidate to the loaded registry, with three passing runs. */
 async function withCandidate(dir: string, id: string, over: Partial<Candidate>) {
   const registry = await loadRegistry(dir);
-  const def: Candidate = { id, harness: { type: 'claude-code', args: [] }, model: 'haiku', skills: [], ...over };
+  const def: Candidate = { id, harness: { type: 'claude-code', args: [] }, model: 'haiku', skills: [], setup: [], ...over };
   registry.candidates.set(id, { def, hash: 'x' });
   const results = [...(await loadResults(dir)), ...[0, 1, 2].map((i) => result(id, true, { startedAt: `2026-09-30T11:0${i}:00Z` }))];
   return buildSiteData(registry, results, await loadSiteConfig(dir));
 }
+
+it("skips a candidate whose own setup differs from the baseline's, even when one other thing differs", async () => {
+  const data = await withCandidate(await siteRegistry(SITE), 'sonnet-indexed', { model: 'sonnet', setup: ['build-index'] });
+  expect(data.comparisons).toHaveLength(2);
+});
 
 it('compares harnesses when only the harness differs', async () => {
   const data = await withCandidate(await siteRegistry(SITE), 'other-harness', { harness: { type: 'codex' as never, args: [] } });

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { appendFile, cp, mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { appendFile, cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { shOk } from './util.js';
 
 /** The project's CrowdBench directory: never part of a trial workspace. */
@@ -48,6 +48,14 @@ export async function excludeFromDiff(workDir: string, patterns: string[]): Prom
   const info = join(workDir, '.git', 'info');
   await mkdir(info, { recursive: true });
   await appendFile(join(info, 'exclude'), `${patterns.join('\n')}\n`);
+}
+
+/** Applies a diff made by `collectDiff` on top of the workspace's start (the case's checks are not part of it). */
+export async function applyDiff(workDir: string, diff: string): Promise<void> {
+  if (!diff.trim()) return;
+  const patch = join(dirname(workDir), 'agent.patch');
+  await writeFile(patch, diff);
+  await shOk(`git apply --whitespace=nowarn --exclude=${q(`${CROWDBENCH_DIR}/*`)} ${q(patch)}`, { cwd: workDir, env: GIT_ENV });
 }
 
 /** Everything the agent changed since `start`, including untracked files and its own commits. */

@@ -5,7 +5,7 @@ import { claudePrint } from '../harness/claude-code.js';
 import { addUsage, emptyUsage } from '../harness/types.js';
 import type { Exec } from '../sandbox.js';
 import type { CommandEvaluator, Criterion, CriterionResult, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
-import { renderTemplate, truncate } from '../util.js';
+import { renderTemplate, truncate, truncateStart } from '../util.js';
 
 export interface EvalContext {
   workDir: string;
@@ -52,7 +52,7 @@ export async function runCommand(ev: z.infer<typeof CommandEvaluator>, ctx: Eval
   return {
     ...base,
     score: r.code === 0 ? 1 : 0,
-    reason: r.code === 0 ? undefined : truncate(`exit ${r.code}: ${(r.stderr || r.stdout).trim()}`, 1000),
+    reason: r.code === 0 ? undefined : `exit ${r.code}: ${truncateStart([r.stdout, r.stderr].map((o) => o.trim()).filter(Boolean).join('\n'), 1000)}`,
   };
 }
 

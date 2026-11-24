@@ -1,6 +1,6 @@
 // Aggregation shared by the CLI and the browser dashboard.
 // Must stay dependency-free (type-only imports) so the compiled file runs in a browser.
-import type { Result } from './schema.js';
+import type { Exploration, Result } from './schema.js';
 
 const INFRA = new Set(['harness_error', 'setup_error', 'eval_error']);
 
@@ -52,6 +52,10 @@ export interface CandidateStats {
   agentSecP50: number | null;
   agentSecP90: number | null;
   meanTurns: number | null;
+  /** Context building, up to the first file edit, over trials that edited (absent before it was recorded). */
+  meanExplorationCalls: number | null;
+  meanExplorationPromptTokens: number | null;
+  meanExplorationContextTokens: number | null;
   /** Share of valid trials where at least one candidate skill was loaded (null: candidate has no skills). */
   skillUseRate: number | null;
   /** Pass rate of each judge criterion, over the valid trials that were judged on it. */
@@ -88,6 +92,7 @@ export function candidateStats(candidate: string, results: Result[], hasSkills =
   const valid = results.filter((r) => !INFRA.has(r.status));
   const passes = valid.filter((r) => r.passed).length;
   const costs = valid.map((r) => r.usage.costUsd).filter((c): c is number => c !== null);
+  const explored = valid.map((r) => r.exploration).filter((e): e is Exploration => e != null);
   const totalCost = costs.reduce((a, b) => a + b, 0);
   const evalCosts = valid.map((r) => r.evalUsage.costUsd).filter((c): c is number => c !== null);
   return {
@@ -113,6 +118,9 @@ export function candidateStats(candidate: string, results: Result[], hasSkills =
     agentSecP50: percentile(valid.map((r) => r.time.agentSec), 0.5),
     agentSecP90: percentile(valid.map((r) => r.time.agentSec), 0.9),
     meanTurns: mean(valid.map((r) => r.turns).filter((t): t is number => t !== null)),
+    meanExplorationCalls: mean(explored.map((e) => e.calls)),
+    meanExplorationPromptTokens: mean(explored.map((e) => e.promptTokens)),
+    meanExplorationContextTokens: mean(explored.map((e) => e.contextTokens)),
     skillUseRate: hasSkills && valid.length ? valid.filter((r) => r.skillsInvoked?.length).length / valid.length : null,
     criteria: criterionStats(valid),
     cases: new Set(valid.map((r) => r.case.id)).size,

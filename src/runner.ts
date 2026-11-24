@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runEvaluators, weightedScore } from './evaluators/index.js';
 import { claudeCode } from './harness/claude-code.js';
-import { emptyUsage, type HarnessAdapter } from './harness/types.js';
+import { emptyUsage, type HarnessAdapter, type TrialContext } from './harness/types.js';
 import { parseEvalRef, type Project } from './project.js';
 import { type Loaded, type Registry, type ResolvedSkill, resolveSkill } from './registry.js';
 import { type Exec, type Sandbox, unconfined } from './sandbox.js';
@@ -12,6 +12,7 @@ import {
   type Candidate,
   type EvalDef,
   type EvaluatorResult,
+  type Exploration,
   egressAllows,
   INFRA_ERRORS,
   minEgress,
@@ -20,6 +21,7 @@ import {
 } from './schema.js';
 import { exec, newRunId, renderTemplate, shortHash, truncate } from './util.js';
 import {
+  applyDiff,
   collectDiff,
   injectChecks,
   markStart,
@@ -60,6 +62,8 @@ export async function resolveCandidate(
       harnessVersion,
       model: def.model,
       skills: skills.map((s) => [s.name, s.version, s.hash]),
+      // Only when present: candidates without setup keep the hash their results were recorded under.
+      ...(def.setup.length ? { setup: def.setup } : {}),
     }),
   );
   return { def, adapter, harnessVersion, skills, hash };
@@ -140,6 +144,27 @@ export function trialToRerun(
   return { caseId, candidate, trial: old.trial, replaces: old };
 }
 
+/**
+ * Runs the candidate's own setup in the workspace, with the agent's HOME so what it installs there is the agent's.
+ * It comes from the registry: confined like the agent, and without credentials.
+ */
+async function candidateSetup(candidate: Candidate, ctx: TrialContext): Promise<void> {
+  if (!candidate.setup.length) return;
+  await mkdir(ctx.homeDir, { recursive: true });
+  const { ANTHROPIC_API_KEY: _, CLAUDE_CODE_OAUTH_TOKEN: __, ...env } = process.env;
+  for (const command of candidate.setup) {
+    ctx.log?.(`candidate setup: ${command}`);
+    const r = await ctx.exec('bash', ['-c', command], {
+      cwd: ctx.workDir,
+      env: { ...env, HOME: ctx.homeDir },
+      timeoutSec: SETUP_TIMEOUT_SEC,
+    });
+    if (r.code !== 0) {
+      throw new Error(`candidate setup \`${command}\` failed (${r.code}): ${truncate(r.stderr || r.stdout, 2000)}`);
+    }
+  }
+}
+
 export interface TrialOptions {
   registry: Registry;
   project: Project;
@@ -204,6 +229,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   let evalUsage = emptyUsage();
   let turns: number | null = null;
   let toolCalls: number | null = null;
+  let exploration: Exploration | null = null;
   let skillsInvoked: string[] = [];
   let evaluators: EvaluatorResult[] = [];
   let score = 0;
@@ -223,6 +249,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
         const r = await setup('bash', ['-c', command], { cwd: workDir, timeoutSec: SETUP_TIMEOUT_SEC });
         if (r.code !== 0) throw new Error(`setup \`${command}\` failed (${r.code}): ${truncate(r.stderr || r.stdout, 2000)}`);
       }
+      await candidateSetup(candidate.def, ctx);
     } catch (err) {
       status = 'setup_error';
       error = String(err);
@@ -242,6 +269,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
       usage = out.usage;
       turns = out.turns;
       toolCalls = out.toolCalls;
+      exploration = out.exploration;
       const candidateSkills = new Set(candidate.skills.map((s) => s.name));
       skillsInvoked = out.skillsInvoked.filter((s) => candidateSkills.has(s));
       agentSec = out.durationSec;
@@ -312,6 +340,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
     time: { setupSec, agentSec, evalSec, totalSec: (Date.now() - t0) / 1000 },
     turns,
     toolCalls,
+    exploration,
     skillsInvoked,
     sandbox: sandbox.mode,
     startedAt,
@@ -320,6 +349,108 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   };
   await writeFile(join(artifactsDir, 'result.json'), `${JSON.stringify(full, null, 2)}\n`);
   return { result: await applyEgress(full, diff, ctx.transcriptPath), artifactsDir };
+}
+
+export interface RescoreOptions {
+  registry: Registry;
+  project: Project;
+  caseId: string;
+  /** The trial's full local result (`<project>/.crowdbench/local/runs/<run id>/result.json`). */
+  result: Result;
+  candidate: ResolvedCandidate;
+  checked: boolean;
+  sandbox?: Sandbox;
+  workRoot?: string;
+  log?: (msg: string) => void;
+}
+
+/**
+ * Grades a recorded trial again with the case's checks as they are now: rebuilds the agent's starting point
+ * (initial state, case setup, candidate setup), applies the agent's saved diff and runs the command evaluators.
+ * The judge's verdicts are kept: the judge sees the diff, which has not changed. Throws when the trial can't be
+ * rebuilt as it ran (candidate changed, eval version changed, diff missing or not applying).
+ */
+export async function rescoreTrial(opts: RescoreOptions): Promise<TrialOutcome> {
+  const { registry, project, result: old, candidate } = opts;
+  const log = opts.log ?? (() => {});
+  const kase = project.cases.get(opts.caseId);
+  if (!kase) throw new Error(`unknown case "${opts.caseId}"`);
+  const evalDef = evalForCase(registry, kase.def).def;
+  const caseDef = kase.def;
+  if (old.eval.id !== evalDef.id || old.eval.version !== evalDef.version) {
+    throw new Error(`a result of ${old.eval.id}@${old.eval.version}, the case is now graded by ${evalDef.id}@${evalDef.version}`);
+  }
+  if (old.candidate.hash !== candidate.hash) throw new Error(`${candidate.def.id} has changed since: its starting point can't be rebuilt`);
+  if (old.evaluators.length !== evalDef.evaluators.length) throw new Error('the eval\'s evaluators no longer match the result\'s');
+  const artifactsDir = join(project.localDir, 'runs', old.runId);
+  const diff = await readFile(join(artifactsDir, 'diff.patch'), 'utf8').catch(() => {
+    throw new Error(`no saved diff at ${artifactsDir}/diff.patch`);
+  });
+
+  const sandbox = opts.sandbox ?? unconfined();
+  const trialDir = join(opts.workRoot ?? sandbox.workRoot ?? join(tmpdir(), 'crowdbench'), `rescore-${old.runId}`);
+  await rm(trialDir, { recursive: true, force: true });
+  await mkdir(trialDir, { recursive: true });
+  const realTrialDir = await realpath(trialDir);
+  const workDir = join(realTrialDir, 'work');
+  const confined = sandbox.confine([realTrialDir]);
+  const ctx = { workDir, homeDir: join(realTrialDir, 'home'), transcriptPath: join(artifactsDir, 'transcript.jsonl'), exec: confined, log };
+  try {
+    log('rebuilding the starting point');
+    await prepareWorkspace(project.dir, await resolveCommit(project.dir, caseDef.initialState), workDir);
+    await candidate.adapter.installSkills(candidate.skills, ctx);
+    const setup = sandbox.setup?.([realTrialDir]) ?? exec;
+    for (const command of caseDef.setup) {
+      log(`setup: ${command}`);
+      const r = await setup('bash', ['-c', command], { cwd: workDir, timeoutSec: SETUP_TIMEOUT_SEC });
+      if (r.code !== 0) throw new Error(`setup \`${command}\` failed (${r.code}): ${truncate(r.stderr || r.stdout, 2000)}`);
+    }
+    await candidateSetup(candidate.def, ctx);
+    await markStart(workDir);
+    log('applying the agent\'s diff');
+    await applyDiff(workDir, diff);
+    await injectChecks(project.dir, caseDef.id, workDir);
+
+    log('evaluating');
+    const evalCtx = {
+      workDir,
+      scratchDir: join(realTrialDir, 'eval'),
+      exec: confined,
+      vars: caseDef.vars,
+      test: caseDef.test,
+      task: '',
+      diff,
+    };
+    const evaluators: EvaluatorResult[] = [];
+    for (const [i, ev] of evalDef.evaluators.entries()) {
+      if (ev.type !== 'command') {
+        evaluators.push(old.evaluators[i]!);
+        continue;
+      }
+      try {
+        evaluators.push(await runCommand(ev, evalCtx));
+      } catch (err) {
+        evaluators.push({ type: ev.type, weight: ev.weight, score: 0, error: String(err) });
+      }
+    }
+    const failed = evaluators.find((e) => e.error);
+    const score = weightedScore(evaluators);
+    const { error: _, ...rest } = old;
+    const full: Result = {
+      ...rest,
+      status: failed ? 'eval_error' : 'completed',
+      score,
+      passed: !failed && score >= evalDef.passThreshold,
+      evaluators,
+      case: { ...old.case, hash: kase.hash, checked: opts.checked },
+      rescoredAt: new Date().toISOString(),
+      ...(failed?.error ? { error: truncate(failed.error, 2000) } : {}),
+    };
+    await writeFile(join(artifactsDir, 'result.json'), `${JSON.stringify(full, null, 2)}\n`);
+    return { result: await applyEgress(full, diff, ctx.transcriptPath), artifactsDir };
+  } finally {
+    await rm(trialDir, { recursive: true, force: true });
+  }
 }
 
 /** Strips everything the egress level doesn't allow to leave the machine. */

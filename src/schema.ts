@@ -87,6 +87,9 @@ export const Candidate = z.object({
   model: z.string(),
   // "<name>@<version>" → registry skills/<name>/<version>/
   skills: z.array(z.string().regex(/^[a-z0-9-]+@[A-Za-z0-9._-]+$/, 'must be name@version')).default([]),
+  // Prepares what the candidate brings beyond skills (e.g. a prebuilt code index), after the case's setup.
+  // Runs confined like the agent, without credentials; what it writes is the agent's starting state, not its diff.
+  setup: z.array(z.string()).default([]),
 });
 export type Candidate = z.infer<typeof Candidate>;
 
@@ -166,6 +169,18 @@ export interface Usage {
   contextWindow: number | null;
 }
 
+/** The agent's context building: everything it did before its first file edit. */
+export interface Exploration {
+  /** Model calls up to and including the one that made the first edit. */
+  calls: number;
+  /** Tool calls before the first edit. */
+  toolCalls: number;
+  /** Prompt tokens (input + cache read + cache creation) summed over those calls. */
+  promptTokens: number;
+  /** Prompt size of the call that made the first edit: the context the agent built. */
+  contextTokens: number;
+}
+
 export interface CriterionResult {
   name: string;
   weight: number;
@@ -202,12 +217,16 @@ export interface Result {
   time: { setupSec: number; agentSec: number; evalSec: number; totalSec: number };
   turns: number | null;
   toolCalls: number | null;
+  /** Null when the agent never edited a file; absent in results from before it was recorded. */
+  exploration?: Exploration | null;
   /** Candidate skills the agent actually loaded during the trial. */
   skillsInvoked: string[];
   /** How the agent and the evaluators were confined (absent in results from before sandbox modes). */
   sandbox?: SandboxMode;
   startedAt: string;
   egress: Egress;
+  /** Set when the command evaluators graded the trial again later (`crowd rescore`), with the case's checks then. */
+  rescoredAt?: string;
   error?: string;
   details?: { diff?: string; transcript?: string };
 }

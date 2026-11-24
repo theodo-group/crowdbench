@@ -146,6 +146,11 @@ export function newRunId(): string {
   return `${ts}-${Math.random().toString(16).slice(2, 6)}`;
 }
 
+/** Keeps the end of `text`: where a failing command's output says what failed. */
+export function truncateStart(text: string, max: number): string {
+  return text.length <= max ? text : `[… ${text.length - max} chars truncated]\n${text.slice(-max)}`;
+}
+
 export function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n… [truncated ${text.length - max} chars]`;
 }

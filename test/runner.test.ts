@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentOutput, HarnessAdapter } from '../src/harness/types.js';
 import { loadProject } from '../src/project.js';
+import type { Result } from '../src/schema.js';
 import { loadRegistry } from '../src/registry.js';
-import { applyEgress, checkCase, evalForCase, existingTrials, resolveCandidate, runTrial, trialToRerun } from '../src/runner.js';
+import { applyEgress, checkCase, evalForCase, existingTrials, rescoreTrial, resolveCandidate, runTrial, trialToRerun } from '../src/runner.js';
 import type { Sandbox } from '../src/sandbox.js';
 import { exec } from '../src/util.js';
 import { demoProject, testRegistry } from './helpers.js';
@@ -36,6 +37,7 @@ function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout', seen?: { crowdbe
         },
         turns: 2,
         toolCalls: 3,
+        exploration: null,
         skillsInvoked: ['js-conventions', 'unrelated-builtin'],
         durationSec: 1,
       };
@@ -103,6 +105,54 @@ describe('runTrial', () => {
       expect(result.passed).toBe(true);
       expect(confinedTo).toHaveLength(1);
       expect(commands).toEqual([{ cmd: 'bash', hasKey: false }]); // the command evaluator
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY;
+    }
+  });
+
+  it("runs the candidate's setup confined, without credentials, before the agent and outside its diff", async () => {
+    const { registry, project } = await setup();
+    await writeFile(
+      join(registry.dir, 'candidates/cc-haiku-js-indexed.yaml'),
+      `id: cc-haiku-js-indexed
+harness: { type: claude-code }
+model: haiku
+setup:
+  - 'echo "$ANTHROPIC_API_KEY" > index.txt'
+  - echo "$HOME" > home.txt
+`,
+    );
+    const indexed = await loadRegistry(registry.dir);
+    const seen: { index?: string } = {};
+    const adapter: HarnessAdapter = {
+      ...fakeAdapter('solve'),
+      async run(input, ctx) {
+        seen.index = await readFile(join(ctx.workDir, 'index.txt'), 'utf8');
+        expect((await readFile(join(ctx.workDir, 'home.txt'), 'utf8')).trim()).toBe(ctx.homeDir);
+        return fakeAdapter('solve').run(input, ctx);
+      },
+    };
+    const confined: string[] = [];
+    const sandbox: Sandbox = {
+      mode: 'os',
+      confine: () => (cmd, args, opts) => {
+        confined.push(args.at(-1) ?? cmd);
+        return exec(cmd, args, opts);
+      },
+      close: async () => {},
+    };
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    try {
+      const candidate = await resolveCandidate(indexed, 'cc-haiku-js-indexed', { 'claude-code': adapter });
+      const plain = await resolveCandidate(indexed, 'cc-haiku-js-v1', { 'claude-code': adapter });
+      const { result, artifactsDir } = await runTrial({ registry: indexed, project, caseId: 'slugify', candidate, trial: 1, checked: true, sandbox });
+      expect(result.status).toBe('completed');
+      expect(seen.index?.trim()).toBe(''); // no credentials
+      expect(confined.slice(0, 2)).toEqual(['echo "$ANTHROPIC_API_KEY" > index.txt', 'echo "$HOME" > home.txt']);
+      const diff = await readFile(join(artifactsDir, 'diff.patch'), 'utf8');
+      expect(diff).toContain('slugify');
+      expect(diff).not.toContain('index.txt');
+      expect(candidate.hash).not.toBe(plain.hash);
     } finally {
       delete process.env.ANTHROPIC_API_KEY;
     }
@@ -223,5 +273,46 @@ describe('applyEgress', () => {
     expect(out.evaluators[0]!.criteria!.map((c) => c.name)).toEqual(['docs', 'case criterion 1']);
     expect((await applyEgress({ ...full, egress: 'judgment' }, '', '/nonexistent')).evaluators[0]!.criteria![1]!.name)
       .toBe('Uses the billing-v2 HTMX shell');
+  });
+});
+
+describe('rescoreTrial', () => {
+  it("grades the agent's saved diff again with the case's checks as they are now", async () => {
+    const { registry, project } = await setup();
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v2', { 'claude-code': fakeAdapter('solve') });
+    const { artifactsDir } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+    const recorded = JSON.parse(await readFile(join(artifactsDir, 'result.json'), 'utf8')) as Result;
+    expect(recorded.passed).toBe(true);
+
+    const check = join(project.dir, '.crowdbench/checks/slugify/slugify.test.js');
+    const original = await readFile(check, 'utf8');
+    await writeFile(check, 'throw new Error("stricter check");\n');
+    const reloaded = await loadProject(project.dir);
+    const stricter = await rescoreTrial({ registry, project: reloaded, caseId: 'slugify', result: recorded, candidate, checked: true });
+    expect(stricter.result).toMatchObject({ runId: recorded.runId, trial: 1, passed: false, status: 'completed' });
+    expect(stricter.result.case.hash).not.toBe(recorded.case.hash);
+    expect(stricter.result.rescoredAt).toBeDefined();
+    expect(stricter.result.usage).toEqual(recorded.usage); // the agent's run is untouched
+
+    await writeFile(check, original);
+    const again = await rescoreTrial({
+      registry,
+      project: await loadProject(project.dir),
+      caseId: 'slugify',
+      result: JSON.parse(await readFile(join(artifactsDir, 'result.json'), 'utf8')) as Result,
+      candidate,
+      checked: true,
+    });
+    expect(again.result.passed).toBe(true); // the diff, replayed on the rebuilt start, still solves it
+  });
+
+  it('refuses a trial whose candidate has changed since', async () => {
+    const { registry, project } = await setup();
+    const candidate = await resolveCandidate(registry, 'cc-haiku-js-v2', { 'claude-code': fakeAdapter('solve') });
+    const { artifactsDir } = await runTrial({ registry, project, caseId: 'slugify', candidate, trial: 1, checked: true });
+    const recorded = JSON.parse(await readFile(join(artifactsDir, 'result.json'), 'utf8')) as Result;
+    await expect(
+      rescoreTrial({ registry, project, caseId: 'slugify', result: { ...recorded, candidate: { ...recorded.candidate, hash: 'other' } }, candidate, checked: true }),
+    ).rejects.toThrow(/has changed since/);
   });
 });

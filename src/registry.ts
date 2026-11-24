@@ -24,6 +24,26 @@ export interface Registry {
   candidates: Map<string, Loaded<Candidate>>;
 }
 
+/** JSON with object keys sorted, so equal definitions hash equal whatever their key order. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Fingerprint of what decides a trial's outcome: the task, its grading and its limits. Who is compared
+ * (candidates, baseline), how many trials, the status and the title leave it unchanged, so editing them
+ * neither resets case checks nor mixes hashes on the dashboard.
+ */
+export function evalHash(def: EvalDef): string {
+  const { prompt, vars, evaluators, passThreshold, limits } = def;
+  return sha256(canonical({ prompt, vars, evaluators, passThreshold, limits })).slice(0, 12);
+}
+
 /**
  * Loads every *.yaml in dir, keyed by id (= file name). With `recursive`, subdirectories are
  * only for grouping: ids stay unique across the whole tree.
@@ -31,7 +51,7 @@ export interface Registry {
 export async function loadYamlDir<S extends z.ZodTypeAny>(
   dir: string,
   schema: S,
-  { recursive = false } = {},
+  { recursive = false, hashOf }: { recursive?: boolean; hashOf?: (def: z.infer<S>) => string } = {},
 ): Promise<Map<string, Loaded<z.infer<S>>>> {
   const out = new Map<string, Loaded<z.infer<S>>>();
   const seen = new Map<string, string>();
@@ -53,14 +73,14 @@ export async function loadYamlDir<S extends z.ZodTypeAny>(
     const other = seen.get(def.id);
     if (other) throw new Error(`${path}: id "${def.id}" is already defined in ${other}`);
     seen.set(def.id, path);
-    out.set(def.id, { def, hash: sha256(raw).slice(0, 12) });
+    out.set(def.id, { def, hash: hashOf ? hashOf(def) : sha256(raw).slice(0, 12) });
   }
   return out;
 }
 
 export async function loadRegistry(dir: string): Promise<Registry> {
   if (!existsSync(join(dir, 'evals'))) throw new Error(`${dir} is not a registry (no evals/ directory)`);
-  const evals = await loadYamlDir(join(dir, 'evals'), EvalDef);
+  const evals = await loadYamlDir(join(dir, 'evals'), EvalDef, { hashOf: evalHash });
   const candidates = await loadYamlDir(join(dir, 'candidates'), Candidate, { recursive: true });
   for (const { def } of evals.values()) {
     for (const c of def.candidates) {

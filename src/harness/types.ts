@@ -1,6 +1,6 @@
 import type { ResolvedSkill } from '../registry.js';
 import type { Exec } from '../sandbox.js';
-import type { Candidate, Usage } from '../schema.js';
+import type { Candidate, Exploration, Usage } from '../schema.js';
 
 export interface TrialContext {
   workDir: string;
@@ -25,6 +25,8 @@ export interface AgentOutput {
   usage: Usage;
   turns: number | null;
   toolCalls: number | null;
+  /** Up to the first file edit; null when there was none. */
+  exploration: Exploration | null;
   /** Skills the agent actually loaded (not just had available). */
   skillsInvoked: string[];
   durationSec: number;

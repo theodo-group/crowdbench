@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heartbeat, mapStatus, StreamParser } from '../src/harness/claude-code.js';
+import { editsFiles, heartbeat, mapStatus, StreamParser } from '../src/harness/claude-code.js';
 
 describe('StreamParser', () => {
   it('reads usage and cost from the result event', () => {
@@ -78,6 +78,60 @@ it('records tool calls and invoked skills', () => {
   p.push(tool('t3', 'Read', { file_path: '/w/src/a.js' }));
   expect(p.toolCalls()).toBe(3);
   expect(p.skillsInvoked()).toEqual(['js-conventions', 'other']);
+});
+
+it('measures the exploration up to the first file edit', () => {
+  const p = new StreamParser();
+  const call = (id: string, input: number, cached: number, tools: [string, string][]) =>
+    JSON.stringify({
+      type: 'assistant',
+      message: {
+        id,
+        usage: { input_tokens: input, cache_read_input_tokens: cached, output_tokens: 5 },
+        content: tools.map(([tid, name]) => ({ type: 'tool_use', id: tid, name, input: {} })),
+      },
+    });
+  expect(p.exploration()).toBeNull();
+  p.push(call('m1', 100, 0, [['t1', 'Grep']]));
+  p.push(call('m1', 100, 0, [['t2', 'Read']])); // same message, next block: counted once
+  p.push(call('m2', 50, 1000, [['t3', 'Bash']]));
+  p.push(call('m3', 20, 2000, [['t4', 'Edit']]));
+  p.push(call('m4', 10, 3000, [['t5', 'Write']]));
+  expect(p.exploration()).toEqual({ calls: 3, toolCalls: 3, promptTokens: 100 + 1050 + 2020, contextTokens: 2020 });
+});
+
+it('tells shell commands that write files from those that only read', () => {
+  const bash = (command: string) => editsFiles('Bash', { command });
+  for (const writes of [
+    'echo x > src/a.ts',
+    "cat >> notes.md <<'EOF'\nx\nEOF",
+    "sed -i '' 's/a/b/' src/a.ts",
+    'perl -pi -e s/a/b/ x.js',
+    'npm test | tee out.log',
+    "python3 - <<'EOF'\np='src/a.ts'; s=open(p).read(); open(p,'w').write(s)\nEOF",
+    "python3 -c \"import pathlib; pathlib.Path('a.ts').write_text('x')\"",
+    'git apply fix.patch',
+  ]) expect(bash(writes), writes).toBe(true);
+  for (const reads of [
+    'grep -rn "isOpen" src 2>&1 | head',
+    'bun test >/dev/null 2>&1',
+    'sed -n 1,40p src/a.ts',
+    "python3 - <<'EOF'\nif a > b: print(a)\nEOF",
+    '[ $rc -gt 0 ] && echo no',
+    'cat src/a.ts',
+  ]) expect(bash(reads), reads).toBe(false);
+  expect(editsFiles('Edit', {})).toBe(true);
+  expect(editsFiles('Read', { file_path: 'a' })).toBe(false);
+});
+
+it('ends the exploration at a shell command that writes a file', () => {
+  const p = new StreamParser();
+  const call = (id: string, name: string, input: object) =>
+    JSON.stringify({ type: 'assistant', message: { id, usage: { input_tokens: 10 }, content: [{ type: 'tool_use', id: `t-${id}`, name, input }] } });
+  p.push(call('m1', 'Bash', { command: 'grep -rn isOpen src' }));
+  p.push(call('m2', 'Bash', { command: "sed -i '' 's/a/b/' src/a.ts" }));
+  p.push(call('m3', 'Edit', {}));
+  expect(p.exploration()).toMatchObject({ calls: 2, toolCalls: 1 });
 });
 
 describe('mapStatus', () => {

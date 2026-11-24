@@ -14,6 +14,7 @@ import {
   evalForCase,
   existingTrials,
   type ResolvedCandidate,
+  rescoreTrial,
   resolveCandidate,
   runTrial,
   trialToRerun,
@@ -35,6 +36,9 @@ Usage:
                                                run the missing trials, write results to the registry
   crowd contribute <eval>[@version] --rerun RUN_ID...
                                                run these results' trials again, replacing them (e.g. timeouts from sleep)
+  crowd rescore <eval>[@version] [--run RUN_ID]... [--candidate ID]... [--force] [--dry-run]
+                                               grade this project's recorded trials again with the cases' current
+                                               checks (agent diffs replayed, judge verdicts kept), replacing them
   crowd run --case ID --candidate ID [--trials N] [--keep]
                                                ad-hoc trials; results stay local (.crowdbench/local/runs)
   crowd serve [--port 4700] [--host 127.0.0.1] dashboard over the registry (+ local runs)
@@ -44,7 +48,7 @@ Options:
   -v, --version        version, commit and whether dist/ is older than src/
   --registry DIR       registry clone (default: $CROWDBENCH_REGISTRY)
   --project DIR        project with .crowdbench/ (default: current directory)
-  --sandbox MODE       how check, run and contribute confine the agent and the eval's commands;
+  --sandbox MODE       how check, run, contribute and rescore confine the agent and the eval's commands;
                        asked every time if not given:
                          os      OS sandbox (Seatbelt / bubblewrap): API-only network, home unreadable
                          docker  one CrowdBench container per command, seeing only the trial dir (needs Docker + the image)
@@ -62,6 +66,7 @@ const { values: opts, positionals } = (() => {
         trials: { type: 'string' },
         candidate: { type: 'string', multiple: true },
         rerun: { type: 'string', multiple: true },
+        run: { type: 'string', multiple: true },
         case: { type: 'string' },
         'dry-run': { type: 'boolean' },
         force: { type: 'boolean' },
@@ -246,6 +251,7 @@ function printTrial(r: Result, artifactsDir: string) {
     `  ${verdict}  ${r.candidate.id}  ${r.case.id} #${r.trial}  score ${r.score.toFixed(2)}  ` +
       `${fmt.usd(r.usage.costUsd)}  ${fmt.num(r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheCreationTokens)} in / ` +
       `${fmt.num(r.usage.outputTokens)} out  ${fmt.sec(r.time.agentSec)}  ${r.turns ?? '–'} turns  ` +
+      (r.exploration ? `${fmt.num(r.exploration.promptTokens)} in before 1st edit  ` : '') +
       `skills: ${r.skillsInvoked.join(', ') || 'none used'}`,
   );
   for (const c of r.evaluators.flatMap((e) => e.criteria ?? [])) {
@@ -367,6 +373,82 @@ async function cmdContribute() {
   console.log('\nPublish: commit and push results/ in the registry clone.');
 }
 
+async function cmdRescore() {
+  if (!positionals[1]) throw new Error('usage: crowd rescore <eval>[@version] [--run RUN_ID]...');
+  const { id: evalId, version } = parseEvalRef(positionals[1]);
+  const registry = await loadRegistry(registryDir);
+  const project = await loadProject(projectDir);
+  const evalLoaded = registry.evals.get(evalId);
+  if (!evalLoaded) throw new Error(`unknown eval "${evalId}"`);
+  const d = evalLoaded.def;
+  if (version !== undefined && version !== d.version) {
+    throw new Error(`the registry has ${evalId}@${d.version}, not @${version}: only the current version's results can be graded again`);
+  }
+  const caseIds = new Map(casesFor(registry, project, evalId).map((c) => [caseFullId(project, c), c]));
+  const runs = opts.run ? new Set(opts.run) : undefined;
+  const all = (await loadResults(registryDir)).filter((r) => r.eval.id === evalId && r.eval.version === d.version);
+  for (const id of runs ?? []) if (!all.some((r) => r.runId === id)) throw new Error(`--run ${id}: no result of ${evalId}@${d.version} with this id`);
+
+  type Planned = { caseId: string; old: Result };
+  const plan: Planned[] = [];
+  for (const r of all) {
+    if (runs && !runs.has(r.runId)) continue;
+    if (opts.candidate && !opts.candidate.includes(r.candidate.id)) continue;
+    const caseId = caseIds.get(r.case.id);
+    if (!caseId) continue; // another project's case, or one this project no longer has
+    const skip = (why: string) => console.error(`  ! skipping ${r.runId} (${caseId} × ${r.candidate.id}): ${why}`);
+    // Timeouts and budget overruns failed as agent outcomes; harness and setup errors have no diff to grade.
+    if (r.status !== 'completed' && r.status !== 'eval_error') {
+      if (runs) skip(`status ${r.status}: nothing to grade`);
+      continue;
+    }
+    if (r.case.hash === project.cases.get(caseId)!.hash && !opts.force) {
+      if (runs) skip('already graded with the current checks (--force to grade it again)');
+      continue;
+    }
+    const local = join(project.localDir, 'runs', r.runId);
+    if (!existsSync(join(local, 'result.json')) || !existsSync(join(local, 'diff.patch'))) {
+      skip(`its local artifacts are gone (${local})`);
+      continue;
+    }
+    plan.push({ caseId, old: JSON.parse(readFileSync(join(local, 'result.json'), 'utf8')) as Result });
+  }
+
+  console.log(`${evalId}@${d.version}: ${plan.length} trial(s) to grade again`);
+  for (const p of plan) console.log(`  ${p.old.runId}  ${p.caseId} × ${p.old.candidate.id} #${p.old.trial}  score ${p.old.score.toFixed(2)}`);
+  if (opts['dry-run'] || plan.length === 0) return;
+
+  const sandbox = await openSandbox(project);
+  try {
+    const candidates = new Map(
+      (await candidatesOf(registry, [...new Set(plan.map((p) => p.old.candidate.id))], sandbox)).map((c) => [c.def.id, c]),
+    );
+    const changed: string[] = [];
+    for (const [i, p] of plan.entries()) {
+      console.log(`\n[${i + 1}/${plan.length}] ${p.old.runId}  ${p.caseId} × ${p.old.candidate.id} #${p.old.trial}`);
+      const checked = await isChecked(project, p.caseId, evalLoaded.hash);
+      if (!checked && !opts['allow-unchecked']) {
+        console.error(`  ! skipped: ${p.caseId} is not checked against this eval version — run \`crowd check ${p.caseId}\``);
+        continue;
+      }
+      try {
+        const candidate = candidates.get(p.old.candidate.id)!;
+        const { result } = await rescoreTrial({ registry, project, caseId: p.caseId, result: p.old, candidate, checked, sandbox, log });
+        await writeRegistryResult(registryDir, result);
+        const verdict = (r: Result) => (r.status === 'completed' ? (r.passed ? 'PASS' : 'FAIL') : r.status.toUpperCase());
+        console.log(`  ${verdict(p.old)} ${p.old.score.toFixed(2)} -> ${verdict(result)} ${result.score.toFixed(2)}`);
+        if (verdict(p.old) !== verdict(result)) changed.push(`${p.old.runId}: ${verdict(p.old)} -> ${verdict(result)}`);
+      } catch (err) {
+        console.error(`  ! not graded, result unchanged: ${(err as Error).message.split('\n')[0]}`);
+      }
+    }
+    console.log(`\n${changed.length} verdict(s) changed${changed.length ? `:\n  ${changed.join('\n  ')}` : ''}`);
+    console.log('Publish: commit and push results/ in the registry clone.');
+  } finally {
+    await sandbox.close();
+  }
+}
+
 async function cmdRun() {
   if (!opts.case || !opts.candidate?.length) throw new Error('usage: crowd run --case ID --candidate ID');
   requireAuth();
@@ -420,6 +502,7 @@ const commands: Record<string, () => Promise<void>> = {
   check: cmdCheck,
   contribute: cmdContribute,
   run: cmdRun,
+  rescore: cmdRescore,
   serve: cmdServe,
   site: cmdSite,
 };

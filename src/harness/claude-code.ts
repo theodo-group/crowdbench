@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ResolvedSkill } from '../registry.js';
 import type { Exec } from '../sandbox.js';
-import type { Usage } from '../schema.js';
+import type { Exploration, Usage } from '../schema.js';
 import { exec } from '../util.js';
 import { copyDir, excludeFromDiff } from '../workspace.js';
 import { type AgentInput, type AgentOutput, emptyUsage, type HarnessAdapter, type TrialContext } from './types.js';
@@ -63,6 +63,21 @@ export function contextWindowOf(modelUsage: ResultEvent['modelUsage'], model: st
   return all.length ? Math.max(...all) : null;
 }
 
+/** Tools that change files: the first call to one ends the agent's exploration. */
+export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+/**
+ * Shell commands that write files: a redirect to a file path, in-place sed/perl, tee, a script writing
+ * files (Python's write/write_text), git apply or patch. A heuristic: it errs towards ending exploration late.
+ */
+const SHELL_WRITE =
+  /(^|[^0-9&>])>>?\s*(?!&|\/dev\/null)['"]?[\w~./-]*(\/|\.[A-Za-z])[\w./-]*|\bsed\s+(-[A-Za-z]*i|--in-place)|\bperl\s+-[A-Za-z]*i|\btee\s|\.write(_text)?\(|\bgit\s+apply\b|\bpatch\s/;
+
+export function editsFiles(tool: string, input: any): boolean {
+  if (EDIT_TOOLS.has(tool)) return true;
+  return tool === 'Bash' && typeof input?.command === 'string' && SHELL_WRITE.test(input.command);
+}
+
 /**
  * Incremental parser for `--output-format stream-json`. Keeps the final result event
  * and, as a fallback for killed runs, sums usage of assistant messages (deduplicated by id).
@@ -77,6 +92,8 @@ export class StreamParser {
   /** Main agent model, from the init event (or the first assistant message). */
   model: string | undefined;
   private peakContext: number | null = null;
+  private promptSum = 0;
+  private firstEdit: Exploration | null = null;
 
   push(line: string): void {
     if (!line.trim()) return;
@@ -90,12 +107,23 @@ export class StreamParser {
     else if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') this.model = event.model;
     else if (event.type === 'assistant' && event.message?.id) {
       if (!this.model && typeof event.message.model === 'string') this.model = event.message.model;
-      if (event.message.usage) {
-        this.messages.set(event.message.id, event.message.usage);
-        this.peakContext = Math.max(this.peakContext ?? 0, promptTokens(event.message.usage));
+      const usage: ApiUsage | undefined = event.message.usage;
+      if (usage) {
+        // One message can arrive as several events (one per content block), each with the same usage.
+        if (!this.messages.has(event.message.id)) this.promptSum += promptTokens(usage);
+        this.messages.set(event.message.id, usage);
+        this.peakContext = Math.max(this.peakContext ?? 0, promptTokens(usage));
       }
       for (const block of event.message.content ?? []) {
         if (block?.type === 'tool_use' && block.id) {
+          if (!this.firstEdit && editsFiles(block.name, block.input)) {
+            this.firstEdit = {
+              calls: this.messages.size,
+              toolCalls: this.tools.size,
+              promptTokens: this.promptSum,
+              contextTokens: usage ? promptTokens(usage) : 0,
+            };
+          }
           this.tools.set(block.id, { name: block.name, input: block.input });
           this.lastTool = block.name;
         }
@@ -121,6 +149,10 @@ export class StreamParser {
 
   toolCalls(): number {
     return this.tools.size;
+  }
+
+  exploration(): Exploration | null {
+    return this.firstEdit;
   }
 
   /** Skills loaded through the Skill tool, or by reading their SKILL.md directly. */
@@ -237,6 +269,7 @@ export const claudeCode: HarnessAdapter = {
         usage: parser.usage(),
         turns: parser.turns(),
         toolCalls: parser.toolCalls(),
+        exploration: parser.exploration(),
         skillsInvoked: parser.skillsInvoked(),
         durationSec: parser.result?.duration_ms ? parser.result.duration_ms / 1000 : r.durationSec,
         error: status === 'harness_error' ? (r.stderr.trim() || parser.result?.result || `exit ${r.code}`).slice(0, 2000) : undefined,
@@ -247,6 +280,7 @@ export const claudeCode: HarnessAdapter = {
         usage: parser.usage(),
         turns: null,
         toolCalls: null,
+        exploration: parser.exploration(),
         skillsInvoked: [],
         durationSec: 0,
         error: String(err),

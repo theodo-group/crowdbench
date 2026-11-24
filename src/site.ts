@@ -88,6 +88,8 @@ function frame(base: Candidate, cand: Candidate, site: SiteConfig): Framing | nu
   if (base.model !== cand.model) differs.push('model');
   if (base.harness.type !== cand.harness.type) differs.push('harness');
   if (differs.length !== 1) return null;
+  // A candidate's own setup (e.g. a code index) has no public wording yet: never attribute its gain to something else.
+  if (base.setup.join('\n') !== cand.setup.join('\n')) return null;
 
   if (differs[0] === 'skill') {
     // The page says "with" and "without the skill": a baseline with skills (v1 vs v2) isn't that.
