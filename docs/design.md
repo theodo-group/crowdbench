@@ -396,6 +396,14 @@ Each eval page opens with a plain-language **verdict** per candidate vs the
 baseline: "better"/"worse" only when the 95% intervals don't overlap, otherwise
 "not conclusive" with the reasons (overlap, too few runs, skill never loaded).
 
+The dashboard opens on a list of every eval (current version only: status, verdicts vs baseline,
+candidates, cases, runs, last run; searchable and sortable). An eval page switches between its
+versions with a control under its title, so older versions never crowd the list. Runs tables
+show each run id; selecting runs (or all failed / broken ones) gives the commands to rerun them
+(`crowd contribute … --rerun`) or delete them (`git rm` in the registry, `rm` for unpublished
+runs): the dashboard stays read-only. It uses Theodo's
+design tokens (Poppins, navy text, orange accent), as the public site does.
+
 Drill-down pages (hash-routed, linkable): **candidate** (setup, skill files,
 stats, per-case results), **case** (full definition when served from its own
 project, otherwise only its fingerprint), **run** (score breakdown with grader

@@ -6,57 +6,96 @@
 <title>CrowdBench</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+  /* Theodo's palette (Theodo Design System tokens, as in site/index.html): navy text, orange for the
+     wordmark, links and the measured value; a light grey page with white panels for dense data.
+     Dark values are derived from the same navy. */
   :root {
-    --bg: #eef1f4; --panel: #ffffff; --ink: #16202a; --muted: #5b6875; --line: #d9dfe5; --soft: #f5f7f9;
-    --link: #3a4fd8; --pass: #177245; --fail: #b42318; --warn: #9a5b00; --mark: #e6e9fb; --bar: #c9d0fa;
+    --bg: #f6f7f8; --panel: #ffffff; --nav-bg: #ffffff; --ink: #1d2939; --muted: #5d6b80; --line: #e3e7ee; --soft: #eef1f5;
+    --accent: #ff512c; --accent-soft: #ffe1d4; --link: #c2381a;
+    --pass: #17805a; --fail: #c23030; --warn: #9a5b00; --mark: #ffe1d4; --bar: #ffc4b2;
     --add: #e3f4ea; --del: #fbe9e7;
-    --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --focus: 0 0 0 3px rgba(255, 81, 44, 0.35);
+    --sans: "Poppins", "Helvetica Neue", Helvetica, Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #11161b; --panel: #182028; --ink: #e5eaef; --muted: #93a1ae; --line: #2a3540; --soft: #1d2731;
-      --link: #9aa8ff; --pass: #5cc98c; --fail: #ff8a7a; --warn: #e6b04f; --mark: #27305a; --bar: #3a4596;
-      --add: #173325; --del: #3b1d1a; }
+    :root:not([data-theme="light"]) {
+      --bg: #1d2939; --panel: #24344a; --nav-bg: #141d29; --ink: #e9ebef; --muted: #a9b4c4; --line: #34475f; --soft: #2b3d55;
+      --accent: #ff6a4a; --accent-soft: #4a2d2c; --link: #ff8a6e;
+      --pass: #4cc79a; --fail: #ff8a7a; --warn: #e6b04f; --mark: #4a2d2c; --bar: #7a3d2e;
+      --add: #173f33; --del: #4a2326;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1d2939; --panel: #24344a; --nav-bg: #141d29; --ink: #e9ebef; --muted: #a9b4c4; --line: #34475f; --soft: #2b3d55;
+    --accent: #ff6a4a; --accent-soft: #4a2d2c; --link: #ff8a6e;
+    --pass: #4cc79a; --fail: #ff8a7a; --warn: #e6b04f; --mark: #4a2d2c; --bar: #7a3d2e;
+    --add: #173f33; --del: #4a2326;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.6 var(--sans); }
   a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
   code, .id { font-family: var(--mono); font-size: .88em; }
   .id { white-space: nowrap; } /* never split an id like cc-opus-5-5-plain at its hyphens */
   .muted { color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .pass { color: var(--pass); } .fail { color: var(--fail); } .warn { color: var(--warn); }
 
-  .shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100vh; }
-  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 20px 14px; }
-  aside .brand { font-weight: 600; font-size: 17px; margin: 0 8px 2px; }
-  aside .tag { color: var(--muted); font-size: 13px; margin: 0 8px 20px; }
-  aside h2 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 18px 8px 6px; }
-  aside a { display: block; padding: 7px 8px; border-radius: 6px; color: var(--ink); }
-  aside a:hover { background: var(--soft); text-decoration: none; }
-  aside a.active { background: var(--mark); }
-  aside a small { display: block; color: var(--muted); font-size: 12px; }
-  aside label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 20px 8px 0; cursor: pointer; }
+  /* Top bar, as on theodo.com: the orange wordmark on white, one quiet control on the right. */
+  .top { background: var(--nav-bg); border-bottom: 1px solid var(--line); }
+  .top .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 60px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; color: var(--ink); }
+  .brand:hover { text-decoration: none; }
+  .brand b { font-weight: 600; font-size: 21px; letter-spacing: -0.02em; color: var(--accent); }
+  .brand span { font-size: 13px; color: var(--muted); }
+  .toggle { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .toggle input { accent-color: var(--accent); margin: 0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 40px; }
+  main { padding-top: 28px; padding-bottom: 80px; }
 
-  main { padding: 28px 40px 80px; max-width: 1180px; }
   .crumbs { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
   .crumbs a { color: var(--muted); } .crumbs a:hover { color: var(--link); }
-  h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 6px; }
+  h1 { font-size: 28px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
   h2 { font-size: 18px; font-weight: 600; margin: 40px 0 4px; }
   h2 + .lede { margin-top: 0; }
   .lede { color: var(--muted); margin: 4px 0 14px; max-width: 72ch; }
   p { max-width: 75ch; }
 
+  /* Home: every eval, one row each; older versions live behind each eval's version switcher. */
+  .home-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 24px; margin-bottom: 18px; }
+  .home-head h1 span { color: var(--accent); }
+  .search { width: min(320px, 100%); padding: 8px 14px; font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px; }
+  .search::placeholder { color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* Version switcher: a segmented control under the eval's title. */
+  .versions { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 0; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+  .versions a { padding: 4px 14px; border-radius: 999px; color: var(--ink); font-size: 13px; white-space: nowrap; }
+  .versions a:hover { background: var(--soft); text-decoration: none; }
+  .versions a[aria-current] { background: var(--accent); color: #fff; }
+  .versions a small { color: inherit; opacity: .75; margin-left: 4px; }
+  .notice { margin: 16px 0 0; padding: 10px 16px; background: var(--accent-soft); border-radius: 8px; max-width: none; }
+
   /* The verdict: the one loud element on the page. */
-  .verdict { margin: 26px 0 8px; padding: 22px 26px; background: var(--panel); border-left: 5px solid var(--muted); border-radius: 0 10px 10px 0; }
-  .verdict.better { border-left-color: var(--pass); } .verdict.worse { border-left-color: var(--fail); }
+  .verdict { margin: 26px 0 8px; padding: 22px 26px; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--muted); border-radius: 0 12px 12px 0; }
+  .verdict.better { border-left-color: var(--pass); } .verdict.worse { border-left-color: var(--fail); } .verdict.inconclusive { border-left-color: var(--warn); }
   .verdict .call { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
   .verdict.better .call { color: var(--pass); } .verdict.worse .call { color: var(--fail); } .verdict.inconclusive .call { color: var(--warn); }
-  .verdict .claim { font-size: 21px; line-height: 1.4; max-width: 60ch; }
+  .verdict .claim { font-size: 20px; line-height: 1.45; max-width: 60ch; }
   .verdict ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
   .verdict + .verdict { margin-top: 10px; }
+  .verdict .call a { font-weight: 600; }
+  .vlist { list-style: none; padding: 0 !important; margin: 10px 0 0 !important; color: var(--ink) !important;
+    display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 8px 14px; align-items: baseline; }
+  .vlist li { display: contents; }
+  .vlist .chip { justify-self: start; }
+  .vlist small { display: block; color: var(--muted); font-size: 12.5px; }
+  .verdict .more code { color: var(--ink); background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  @media (max-width: 640px) { .vlist { grid-template-columns: max-content minmax(0, 1fr); } .vlist li > span:last-child { grid-column: 1 / -1; margin: -4px 0 6px; } }
   /* A command to copy: its own block, never wrapped mid-command. */
   .cmd { display: block; width: fit-content; max-width: 100%; margin-top: 12px; padding: 10px 14px; overflow-x: auto;
     font-size: 14px; line-height: 1.5; white-space: nowrap; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
@@ -64,9 +103,9 @@
   .verdict .more .cmd { color: var(--ink); }
   .cmd::before { content: '$ '; color: var(--muted); user-select: none; }
 
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; }
   .panel + .panel { margin-top: 12px; }
-  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
   th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -80,6 +119,7 @@
   tbody tr.baseline td:first-child { box-shadow: inset 3px 0 var(--muted); }
   td.nw { white-space: nowrap; }
   td small { display: block; color: var(--muted); font-size: 12px; }
+  td.title a { color: var(--ink); font-weight: 500; }
   .explain { margin-top: 10px; font-size: 13px; color: var(--muted); }
   .explain summary { cursor: pointer; }
   .explain dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0 0; }
@@ -90,7 +130,7 @@
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px 24px; }
-  .stat .v { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .stat .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stat .k { font-size: 13px; color: var(--muted); }
 
   pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; background: var(--soft); border: 1px solid var(--line);
@@ -104,6 +144,7 @@
   .rate { display: inline-flex; align-items: center; gap: 10px; }
   .rate > span { min-width: 5.5em; } /* fixed label width so bars line up across rows */
   .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  .chip.open { color: var(--pass); } .chip.closed, .chip.superseded { color: var(--muted); }
   .score-line { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .score-line:last-child { border-bottom: 0; }
   .score-line .why { grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
@@ -115,6 +156,23 @@
   .steps .tool { font-family: var(--mono); font-size: 12.5px; }
   .empty { color: var(--muted); padding: 20px 0; }
 
+  /* Run selection: pick runs, get the commands to rerun or delete them. */
+  td.pick, th.pick { width: 1%; padding-right: 0; }
+  td.pick label { display: block; padding: 2px; margin: -2px; cursor: pointer; }
+  td.pick input, th.pick input { accent-color: var(--accent); margin: 0; cursor: pointer; }
+  .runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; font-size: 13px; }
+  .runbar .count { color: var(--muted); margin-right: 4px; }
+  .btn { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); color: var(--link); }
+  .btn.small { padding: 1px 9px; font-size: 12px; }
+  .actions { margin: 0 0 14px; display: grid; gap: 12px; }
+  .actions .panel { padding: 14px 18px; }
+  .actions strong { display: block; }
+  .actions .row { display: flex; align-items: flex-start; gap: 10px; }
+  .actions .row .cmd { margin-top: 8px; flex: 0 1 auto; min-width: 0; }
+  .actions .row .btn { margin-top: 12px; }
+  .actions p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
   /* Column picker: a quiet disclosure above a table, opening as a small popover. */
   .colbar { display: flex; justify-content: flex-end; margin: -6px 0 6px; }
   .cols { position: relative; font-size: 13px; }
@@ -124,9 +182,9 @@
   .cols summary:hover, .cols[open] summary { color: var(--ink); }
   .cols .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: max-content; max-width: min(480px, calc(100vw - 32px));
     display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 5px 22px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; box-shadow: 0 4px 16px rgba(29, 41, 57, 0.12); }
   .cols label { display: flex; gap: 8px; align-items: center; cursor: pointer; color: var(--ink); }
-  .cols input { accent-color: var(--link); margin: 0; }
+  .cols input { accent-color: var(--accent); margin: 0; }
   .cols .reset { grid-column: 1 / -1; justify-self: start; margin-top: 6px; padding: 0; border: 0; background: none;
     font: inherit; color: var(--link); cursor: pointer; }
   .cols .reset:hover { text-decoration: underline; }
@@ -137,24 +195,19 @@
   th .dir { position: absolute; left: 100%; margin-left: 3px; font-size: 11px; color: var(--muted); }
 
   @media (max-width: 800px) {
-    .shell { grid-template-columns: 1fr; }
-    aside { border-right: 0; border-bottom: 1px solid var(--line); }
-    main { padding: 20px 16px 60px; }
+    .wrap { padding: 0 16px; }
+    main { padding-top: 20px; padding-bottom: 60px; }
+    .brand span { display: none; }
     .verdict .claim { font-size: 18px; }
   }
 </style>
 </head>
 <body>
-<div class="shell">
-  <aside>
-    <div class="brand">CrowdBench</div>
-    <div class="tag">Does a change to a skill, model or harness make agents better?</div>
-    <h2>Evals</h2>
-    <nav id="nav"></nav>
-    <label><input type="checkbox" id="local" checked> Include runs from this machine that aren't published yet</label>
-  </aside>
-  <main id="view"><p class="empty">Loading results…</p></main>
-</div>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#/"><b>CrowdBench</b><span>by Theodo</span></a>
+  <label class="toggle" title="Runs from this machine that aren't pushed to the registry yet"><input type="checkbox" id="local" checked> Include unpublished local runs</label>
+</div></header>
+<main id="view" class="wrap"><p class="empty">Loading results…</p></main>
 <script type="module">
   import { candidateStats, summarizeEval, verdict } from './stats.js';
 
@@ -212,6 +265,17 @@
   }
   const evalRuns = (meta) => results().filter((r) => r.eval.id === meta.id && r.eval.version === meta.version);
   const isValid = (r) => !['harness_error', 'setup_error', 'eval_error'].includes(r.status);
+  // Every version of one eval, newest first.
+  const versionsOf = (list, id) => list.filter((e) => e.id === id).sort((a, b) => b.version - a.version);
+  // One entry per eval: the registry's current version, else the newest one that has runs.
+  function currentEvals(list) {
+    const byId = new Map();
+    for (const e of list) {
+      const best = byId.get(e.id);
+      if (!best || (best.old && !e.old) || (best.old === e.old && e.version > best.version)) byId.set(e.id, e);
+    }
+    return [...byId.values()];
+  }
 
   // ---------- links ----------
   const enc = encodeURIComponent;
@@ -232,7 +296,7 @@
       <svg width="${w}" height="14" aria-hidden="true">
         <rect x="0" y="4" width="${w}" height="6" rx="3" fill="var(--line)"/>
         <rect x="${x(ci.low)}" y="4" width="${(ci.high - ci.low) * w}" height="6" rx="3" fill="var(--bar)"/>
-        <rect x="${Math.max(0, x(rate) - 1.5)}" y="0" width="3" height="14" rx="1.5" fill="var(--link)"/>
+        <rect x="${Math.max(0, x(rate) - 1.5)}" y="0" width="3" height="14" rx="1.5" fill="var(--accent)"/>
       </svg><span>${pct(rate)} <small class="muted">${pct(ci.low)}–${pct(ci.high)}</small></span></span>`;
   }
 
@@ -324,6 +388,7 @@
       return s.dir * (typeof x === 'string' ? x.localeCompare(y) : x - y);
     });
     const head = shown.map((c) => {
+      if (c.head != null) return `<th class="${c.thClass ?? ''}">${c.head}</th>`;
       const on = sc?.key === c.key;
       return `<th${c.l || c.hl ? ' class="l"' : ''}${on ? ` aria-sort="${s.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="sort" data-sort="${c.key}">${esc(c.label)}${on ? `<span class="dir" aria-hidden="true">${s.dir > 0 ? '↑' : '↓'}</span>` : ''}</button></th>`;
     }).join('');
@@ -340,6 +405,7 @@
     const wrap = document.querySelector(`.ptable[data-table="${id}"]`);
     if (!wrap) return;
     wrap.querySelector('.scroll').innerHTML = tableHtml(id);
+    if (id === 'evals') applySearch();
     if (focusKey) wrap.querySelector(`button[data-sort="${focusKey}"]`)?.focus();
   }
 
@@ -375,9 +441,13 @@
 
   function runsTable(meta, runs, { showCandidate = true, showCase = true } = {}) {
     if (!runs.length) return '<p class="empty">No runs yet.</p>';
+    RUNS_META = meta;
     const cols = [
+      { key: 'pick', fixed: true, head: `<span class="sr-only">Select</span>`, thClass: 'pick', td: () => 'pick', get: () => 0,
+        cell: (r) => `<label><input type="checkbox" data-pick="${esc(r.runId)}" aria-label="Select run ${esc(r.runId)}"${PICKED.has(r.runId) ? ' checked' : ''}></label>` },
       { key: 'when', label: 'When', fixed: true, get: (r) => r.startedAt,
         cell: (r) => `<a href="${hrefRun(meta, r.runId)}">${esc(when(r.startedAt))}</a>${r.local ? '<small>not published</small>' : ''}` },
+      { key: 'runId', label: 'Run id', on: true, l: true, td: () => 'id', get: (r) => r.runId },
       { key: 'candidate', hidden: !showCandidate, label: 'Candidate', on: true, l: true, td: () => 'id', get: (r) => r.candidate.id },
       { key: 'case', hidden: !showCase, label: 'Case', on: true, l: true, get: (r) => r.case.id,
         cell: (r) => `<span class="id">${esc(r.case.id)}</span><small>run ${r.trial}</small>` },
@@ -411,7 +481,56 @@
       { key: 'shared', label: 'Shared', l: true, get: (r) => r.egress },
     ];
     const rows = [...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    return sortableTable('runs', cols, rows, (r) => `class="click" data-href="${hrefRun(meta, r.runId)}"`);
+    RUN_ROWS = rows;
+    return `<div class="runbar" id="runbar"></div><div class="actions" id="run-actions"></div>
+      ${sortableTable('runs', cols, rows, (r) => `class="click" data-href="${hrefRun(meta, r.runId)}"`)}`;
+  }
+
+  // ---------- rerun / delete selected runs ----------
+  // The dashboard is read-only: it writes the commands, you run them.
+  const PICKED = new Set();
+  let RUNS_META = null, RUN_ROWS = [];
+  const isBroken = (r) => !isValid(r);
+  const isFailed = (r) => isValid(r) && !r.passed;
+  const sh = (x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`);
+
+  function renderRunActions() {
+    const bar = document.getElementById('runbar'), box = document.getElementById('run-actions');
+    if (!bar || !box) return;
+    const nFailed = RUN_ROWS.filter(isFailed).length, nBroken = RUN_ROWS.filter(isBroken).length;
+    bar.innerHTML = `<span class="count">${PICKED.size ? `${plural(PICKED.size, 'run')} selected` : 'Select runs to rerun or delete them:'}</span>
+      ${nFailed ? `<button type="button" class="btn" data-select="failed">Failed (${nFailed})</button>` : ''}
+      ${nBroken ? `<button type="button" class="btn" data-select="broken">Broken (${nBroken})</button>` : ''}
+      <button type="button" class="btn" data-select="all">All (${RUN_ROWS.length})</button>
+      ${PICKED.size ? '<button type="button" class="btn" data-select="none">Clear</button>' : ''}`;
+    const picked = RUN_ROWS.filter((r) => PICKED.has(r.runId));
+    if (!picked.length) { box.innerHTML = ''; return; }
+    const meta = RUNS_META, pub = picked.filter((r) => !r.local), loc = picked.filter((r) => r.local);
+    const owners = [...new Set(pub.map((r) => caseOwner(r.case.id)))];
+    const cmd = (label, text, note) => `<div class="panel"><strong>${label}</strong>
+      <div class="row"><code class="cmd">${esc(text)}</code><button type="button" class="btn small" data-copy="${esc(text)}">Copy</button></div>${note ? `<p>${note}</p>` : ''}</div>`;
+    const parts = [];
+    if (pub.length) {
+      parts.push(cmd(`Rerun ${plural(pub.length, 'published run')}`,
+        `crowd contribute ${sh(keyOf(meta))} ${pub.map((r) => `--rerun ${sh(r.runId)}`).join(' ')}`,
+        `Run it in the project that owns the case${owners.length ? ` (${owners.map((o) => `<span class="id">${esc(o)}</span>`).join(', ')})` : ''}, with the same candidate fingerprint. Each result is replaced once its new trial is written; then push the registry.`));
+      parts.push(cmd(`Delete ${plural(pub.length, 'published run')}`,
+        `git -C "$CROWDBENCH_REGISTRY" rm -q ${pub.map((r) => sh(`results/${r.eval.id}/${r.runId}.json`)).join(' ')}`,
+        'Removes the result files from your registry clone; commit and push to delete them for everyone. A deleted trial counts as missing, so <code>crowd contribute</code> runs it again.'));
+    }
+    if (loc.length) {
+      parts.push(cmd(`Delete ${plural(loc.length, 'unpublished run')}`,
+        `rm -r ${loc.map((r) => sh(`.crowdbench/local/runs/${r.runId}`)).join(' ')}`,
+        `Run it in this project. Unpublished runs can't be rerun: start new ones with <code>crowd run</code>.`));
+    }
+    box.innerHTML = parts.join('');
+  }
+
+  function selectRuns(which) {
+    if (which === 'none') PICKED.clear();
+    else for (const r of RUN_ROWS) if (which === 'all' || (which === 'failed' ? isFailed(r) : isBroken(r))) PICKED.add(r.runId);
+    for (const cb of document.querySelectorAll('input[data-pick]')) cb.checked = PICKED.has(cb.dataset.pick);
+    renderRunActions();
   }
 
   function byCaseTable(meta, summary, names) {
@@ -429,44 +548,63 @@
   }
 
   // ---------- pages ----------
-  function evalPage(meta) {
-    const runs = evalRuns(meta);
+  const STATUS_LABEL = { open: 'Open', closed: 'Closed', superseded: 'Older version' };
+  const statusChip = (st) => `<span class="chip ${st}">${STATUS_LABEL[st] ?? esc(st)}</span>`;
+
+  function homePage(list) {
     const skillsOf = (id) => cand(id)?.skills ?? [];
-    const s = summarizeEval(meta, results(), skillsOf);
-    const names = s.candidates.map((c) => c.candidate);
-    const statusLine = { open: 'Open: projects can contribute runs.', closed: 'Closed: no new runs are accepted.', superseded: 'Older version of this eval: the definition has changed since.' }[meta.status];
+    const rows = currentEvals(list).map((meta) => {
+      const runs = evalRuns(meta);
+      const versions = versionsOf(list, meta.id);
+      const kinds = { better: 0, worse: 0, inconclusive: 0 };
+      let verdictNote = runs.length ? 'no baseline' : 'no runs yet';
+      const s = runs.length ? summarizeEval(meta, results(), skillsOf) : null;
+      const base = s && meta.baseline && s.candidates.find((c) => c.candidate === meta.baseline);
+      if (base) {
+        for (const c of s.candidates) if (c.candidate !== meta.baseline) {
+          const v = verdict(c, base, c.delta);
+          if (v.kind in kinds) kinds[v.kind]++;
+        }
+        verdictNote = kinds.better + kinds.worse + kinds.inconclusive ? '' : 'waiting for runs';
+      }
+      return { meta, runs: runs.length, versions: versions.length, kinds, verdictNote,
+        cases: new Set(runs.map((r) => r.case.id)).size,
+        candidates: meta.candidates?.length ?? 0,
+        lastRun: runs.reduce((m, r) => (r.startedAt > m ? r.startedAt : m), '') || null,
+        allRuns: versions.reduce((t, v) => t + evalRuns(v).length, 0) };
+    }).sort((a, b) => (a.meta.status === 'open' ? 0 : 1) - (b.meta.status === 'open' ? 0 : 1) || (b.lastRun ?? '').localeCompare(a.lastRun ?? '') || a.meta.title.localeCompare(b.meta.title));
+    if (!rows.length) return '<h1>Evals</h1><p class="empty">The registry has no evals yet. Add one under <code>evals/</code>.</p>';
 
-    // Verdicts
-    let verdicts = '';
-    const base = meta.baseline && s.candidates.find((c) => c.candidate === meta.baseline);
-    if (runs.length && base) {
-      verdicts = s.candidates.filter((c) => c.candidate !== meta.baseline).map((c) => {
-        const v = verdict(c, base, c.delta);
-        if (v.kind === 'no-data') return `<div class="verdict"><div class="call">Waiting for runs</div><div class="claim">${candLink(meta, c.candidate)} has no valid runs to compare with the baseline ${candLink(meta, base.candidate)} yet.</div></div>`;
-        const call = { better: 'Better than the baseline', worse: 'Worse than the baseline', inconclusive: 'Not conclusive yet' }[v.kind];
-        const costNote = c.delta?.costUsd == null ? '' : Math.abs(c.delta.costUsd) < 0.001 ? ', at about the same cost per run' : `, at ${usd(Math.abs(c.delta.costUsd))} ${c.delta.costUsd > 0 ? 'more' : 'less'} per run`;
-        return `<div class="verdict ${v.kind}"><div class="call">${call}</div>
-          <div class="claim">${candLink(meta, c.candidate)} passed ${pct(c.successRate)} of its runs, against ${pct(base.successRate)} for the baseline ${candLink(meta, base.candidate)}${c.delta ? ` (${pts(c.delta.successRate)} on the ${plural(c.delta.cases, 'case')} both ran${costNote})` : ''}.</div>
-          ${v.caveats.length ? `<ul>${v.caveats.map((x) => `<li>${esc(x[0].toUpperCase() + x.slice(1))}.</li>`).join('')}</ul>` : ''}
-          ${v.kind === 'inconclusive' && meta.status === 'open' ? `<p class="more">More runs would settle it. Projects with a matching case can contribute with:<code class="cmd">crowd contribute ${esc(meta.id)}</code></p>` : ''}</div>`;
-      }).join('');
-    } else if (runs.length) {
-      verdicts = `<div class="verdict"><div class="call">No baseline set</div><div class="claim">This eval has no baseline candidate, so candidates are listed side by side without a verdict.</div></div>`;
-    }
+    const verdictCell = (r) => r.verdictNote ? `<span class="muted">${r.verdictNote}</span>` : `<span class="chips">${[
+      ['better', 'pass', 'better'], ['worse', 'fail', 'worse'], ['inconclusive', 'warn', 'not conclusive']]
+      .filter(([k]) => r.kinds[k]).map(([k, cls, label]) => `<span class="chip ${cls}">${r.kinds[k]} ${label}</span>`).join('')}</span>`;
+    const cols = [
+      { key: 'eval', label: 'Eval', fixed: true, l: true, td: () => 'title', get: (r) => r.meta.title,
+        cell: (r) => `<a href="${hrefEval(r.meta)}">${esc(r.meta.title)}</a><small class="id">${esc(r.meta.id)}</small>` },
+      { key: 'status', label: 'Status', on: true, l: true, get: (r) => STATUS_LABEL[r.meta.status] ?? r.meta.status, cell: (r) => statusChip(r.meta.status) },
+      { key: 'verdict', label: 'Vs baseline', on: true, l: true, get: (r) => r.kinds.better * 100 + r.kinds.inconclusive * 10 + r.kinds.worse, has: () => true, cell: verdictCell, missing: verdictCell },
+      { key: 'candidates', label: 'Candidates', on: true, get: (r) => r.candidates },
+      { key: 'cases', label: 'Cases', on: true, get: (r) => r.cases },
+      { key: 'runs', label: 'Runs', on: true, get: (r) => r.runs,
+        cell: (r) => `${r.runs}${r.allRuns > r.runs ? `<small>${r.allRuns} across versions</small>` : ''}` },
+      { key: 'version', label: 'Version', on: true, get: (r) => r.meta.version,
+        cell: (r) => `v${r.meta.version}${r.versions > 1 ? `<small>${plural(r.versions, 'version')}</small>` : ''}` },
+      { key: 'lastRun', label: 'Last run', on: true, td: () => 'nw', get: (r) => r.lastRun, cell: (r) => esc(when(r.lastRun)) },
+    ];
+    const table = sortableTable('evals', cols, rows, (r) => `class="click" data-href="${hrefEval(r.meta)}" data-search="${esc(`${r.meta.title} ${r.meta.id}`.toLowerCase())}"`);
+    return `
+      <div class="home-head"><div>
+        <h1>Evals</h1>
+        <p class="lede">Does a change to a skill, model or harness make agents better? Each eval runs candidates against a baseline on real projects' tasks.</p>
+      </div><input type="search" class="search" id="search" placeholder="Search evals" aria-label="Search evals" autocomplete="off" value="${esc(query)}"></div>
+      ${table}
+      <p class="explain" id="no-match" hidden>No eval matches.</p>`;
+  }
 
-    // What is tested
-    const full = data.evals.find((e) => e.id === meta.id && e.version === meta.version);
-    const tested = full ? `
-      <h2>What's being tested</h2>
-      <p class="lede">Every candidate gets the same task on each case.${/\{\{/.test(full.prompt) ? ' Words in blue are filled in by each case.' : ''}</p>
-      <div class="panel"><strong>Task given to the agent</strong><pre>${highlightPrompt(full.prompt)}</pre></div>
-      <div class="panel"><strong>How a run is scored</strong>
-        ${full.evaluators.map((ev) => `<div class="score-line"><div>${describeEvaluator(ev)}</div><div class="muted">${Math.round(ev.weight / full.evaluators.reduce((t, e) => t + e.weight, 0) * 100)}% of the score</div>
-          ${ev.type === 'llm-judge' ? `<div class="why">${ev.criteria ? criteriaList(ev) : `<pre>${esc(ev.rubric.trim())}</pre>`}</div>` : ''}</div>`).join('')}
-        <p>A run <strong>passes</strong> when its score is at least <strong>${full.passThreshold.toFixed(2)}</strong>. The agent is stopped after ${dur(full.limits.timeoutSec)}${full.limits.maxCostUsd ? ` or ${usd(full.limits.maxCostUsd)} of usage` : ''}, which counts as a failure.</p>
-      </div>` : '<p class="lede">The definition of this version is no longer in the registry.</p>';
-
-    // Candidates
+  // The candidates of an eval (or of one of its cases) side by side: one table, so the eval and case
+  // pages offer the same columns and share the column choice.
+  function candidatesTable(meta, summary, { oneCase = false } = {}) {
+    const skillsOf = (id) => cand(id)?.skills ?? [];
     const meanRead = (c) => (c.meanInputTokens == null ? null : c.meanInputTokens + (c.meanCacheReadTokens ?? 0) + (c.meanCacheCreationTokens ?? 0));
     const candCols = [
       { key: 'candidate', label: 'Candidate', fixed: true, get: (c) => c.candidate,
@@ -488,7 +626,7 @@
       { key: 'slowTime', label: 'Slowest 10% time', get: (c) => c.agentSecP90, cell: (c) => dur(c.agentSecP90) },
       { key: 'skillLoaded', label: 'Skill loaded', on: true, get: (c) => c.skillUseRate, missing: '<span class="muted">n/a</span>',
         cell: (c) => `<span class="${c.skillUseRate === 0 ? 'warn' : ''}">${pct(c.skillUseRate)}</span>` },
-      { key: 'tokens', label: 'Avg tokens', td: () => 'nw', get: meanRead,
+      { key: 'tokens', label: 'Avg tokens', on: true, td: () => 'nw', get: meanRead,
         cell: (c) => `${num(meanRead(c))} / ${num(c.meanOutputTokens)}<small>read / written</small>` },
       { key: 'inputTokens', label: 'Avg input tokens', get: (c) => c.meanInputTokens, cell: (c) => num(c.meanInputTokens) },
       { key: 'outputTokens', label: 'Avg output tokens', get: (c) => c.meanOutputTokens, cell: (c) => num(c.meanOutputTokens) },
@@ -501,34 +639,96 @@
       { key: 'explorationCalls', label: 'Avg calls before 1st edit', get: (c) => c.meanExplorationCalls, cell: (c) => num(c.meanExplorationCalls) },
       { key: 'explorationTokens', label: 'Avg tokens read before 1st edit', get: (c) => c.meanExplorationPromptTokens, cell: (c) => compact(c.meanExplorationPromptTokens) },
       { key: 'explorationContext', label: 'Avg context at 1st edit', get: (c) => c.meanExplorationContextTokens, cell: (c) => compact(c.meanExplorationContextTokens) },
-      { key: 'cases', label: 'Cases', get: (c) => c.cases },
+      { key: 'cases', label: 'Cases', hidden: oneCase, get: (c) => c.cases },
       { key: 'contributors', label: 'Contributors', get: (c) => c.contributors?.length || null,
         cell: (c) => c.contributors.map(esc).join(', ') },
     ];
-    const candTable = sortableTable('candidates', candCols, s.candidates,
-      (c) => `class="click${c.candidate === meta.baseline ? ' baseline' : ''}" data-href="${hrefCand(meta, c.candidate)}"`);
+    const rows = oneCase ? summary.candidates.filter((c) => c.trials) : summary.candidates;
+    if (!rows.length) return '<p class="empty">No runs yet.</p>';
+    return `${sortableTable('candidates', candCols, rows,
+      (c) => `class="click${c.candidate === meta.baseline ? ' baseline' : ''}" data-href="${hrefCand(meta, c.candidate)}"`)}
+      <details class="explain"><summary>How to read this table</summary><dl>
+        <dt>Valid runs</dt><dd>Runs that finished or failed on the agent's side. Broken runs (setup or tool crashes) are left out.</dd>
+        <dt>Pass rate</dt><dd>Share of valid runs that passed. The shaded band is the 95% range: with few runs it is wide, and two candidates whose bands overlap can't be told apart yet.</dd>
+        <dt>Avg score</dt><dd>Average score from 0 to 1, which gives partial credit where pass rate doesn't.</dd>
+        <dt>Cost per pass</dt><dd>Total agent cost divided by the number of passing runs: what one good result costs. Grading cost is not included.</dd>
+        <dt>Avg tokens</dt><dd>Tokens per run: read by the model (fresh input plus cache reads and writes) / written by it. Reads are mostly the context re-sent each turn, so they dominate.</dd>
+        <dt>Skill loaded</dt><dd>Share of runs where the agent actually loaded one of the candidate's skills. At 0%, the skill can't be what made the difference.</dd>
+      </dl></details>`;
+
+  }
+
+  function versionSwitcher(meta) {
+    const versions = versionsOf(evalList(), meta.id);
+    if (versions.length < 2) return '';
+    return `<nav class="versions" aria-label="Versions of this eval">${versions.map((v) => {
+      const n = evalRuns(v).length;
+      return `<a href="${hrefEval(v)}"${v.version === meta.version ? ' aria-current="page"' : ''}>v${v.version}${v.old ? '' : ' · current'}<small>${plural(n, 'run')}</small></a>`;
+    }).join('')}</nav>`;
+  }
+  const evalCrumb = (meta) => `<a href="#/">Evals</a> / <a href="${hrefEval(meta)}">${esc(meta.title)}</a>${meta.old ? ` <span class="muted">v${meta.version}</span>` : ''}`;
+
+  function evalPage(meta) {
+    const runs = evalRuns(meta);
+    const skillsOf = (id) => cand(id)?.skills ?? [];
+    const s = summarizeEval(meta, results(), skillsOf);
+    const names = s.candidates.map((c) => c.candidate);
+    const statusLine = { open: 'Open: projects can contribute runs.', closed: 'Closed: no new runs are accepted.', superseded: 'An older version of this eval: the definition has changed since.' }[meta.status];
+    const current = meta.old && versionsOf(evalList(), meta.id).find((v) => !v.old);
+
+    // Verdicts: one compact panel, one line per candidate against the baseline.
+    let verdicts = '';
+    const base = meta.baseline && s.candidates.find((c) => c.candidate === meta.baseline);
+    if (runs.length && base) {
+      const CALL = { better: ['Better', 'pass'], worse: ['Worse', 'fail'], inconclusive: ['Not conclusive', 'warn'], 'no-data': ['Waiting for runs', 'muted'] };
+      let open = false;
+      const rows = s.candidates.filter((c) => c.candidate !== meta.baseline).map((c) => {
+        const v = verdict(c, base, c.delta);
+        const [label, cls] = CALL[v.kind];
+        if (v.kind === 'inconclusive') open = true;
+        const facts = v.kind === 'no-data' ? ['no valid runs yet'] : [
+          `<strong>${pct(c.successRate)}</strong> passed`,
+          c.delta && `${pts(c.delta.successRate)} on ${plural(c.delta.cases, 'shared case')}`,
+          c.delta?.costUsd != null && (Math.abs(c.delta.costUsd) < 0.001 ? 'same cost per run' : `${usd(Math.abs(c.delta.costUsd))} ${c.delta.costUsd > 0 ? 'more' : 'less'} per run`),
+        ].filter(Boolean);
+        return `<li><span class="chip ${cls}">${label}</span>${candLink(meta, c.candidate)}
+          <span>${facts.join(' · ')}${v.caveats.length ? `<small>${esc(v.caveats.join('; '))}</small>` : ''}</span></li>`;
+      }).join('');
+      verdicts = `<div class="verdict"><div class="call">Against the baseline ${candLink(meta, base.candidate)}, which passed ${pct(base.successRate)}</div>
+        <ul class="vlist">${rows}</ul>
+        ${open && meta.status === 'open' ? `<p class="more">More runs would settle it: <code>crowd contribute ${esc(meta.id)}</code></p>` : ''}</div>`;
+    } else if (runs.length) {
+      verdicts = `<div class="verdict"><div class="call">No baseline set</div><div class="claim">This eval has no baseline candidate, so candidates are listed side by side without a verdict.</div></div>`;
+    }
+
+    // What is tested
+    const full = data.evals.find((e) => e.id === meta.id && e.version === meta.version);
+    const tested = full ? `
+      <h2>What's being tested</h2>
+      <p class="lede">Every candidate gets the same task on each case.${/\{\{/.test(full.prompt) ? ' Words in blue are filled in by each case.' : ''}</p>
+      <div class="panel"><strong>Task given to the agent</strong><pre>${highlightPrompt(full.prompt)}</pre></div>
+      <div class="panel"><strong>How a run is scored</strong>
+        ${full.evaluators.map((ev) => `<div class="score-line"><div>${describeEvaluator(ev)}</div><div class="muted">${Math.round(ev.weight / full.evaluators.reduce((t, e) => t + e.weight, 0) * 100)}% of the score</div>
+          ${ev.type === 'llm-judge' ? `<div class="why">${ev.criteria ? criteriaList(ev) : `<pre>${esc(ev.rubric.trim())}</pre>`}</div>` : ''}</div>`).join('')}
+        <p>A run <strong>passes</strong> when its score is at least <strong>${full.passThreshold.toFixed(2)}</strong>. The agent is stopped after ${dur(full.limits.timeoutSec)}${full.limits.maxCostUsd ? ` or ${usd(full.limits.maxCostUsd)} of usage` : ''}, which counts as a failure.</p>
+      </div>` : '<p class="lede">The definition of this version is no longer in the registry.</p>';
 
     const warnings = [];
     if (s.mixedEvalHashes) warnings.push('This eval was edited without changing its version number, so some runs used a different task or scoring.');
     for (const c of s.candidates) if (c.candidateHashes.length > 1) warnings.push(`${c.candidate} changed between runs (a skill or the agent tool was updated), so its runs are not all comparable.`);
 
     return `
-      <div class="crumbs">Eval</div>
+      <div class="crumbs"><a href="#/">Evals</a></div>
       <h1>${esc(meta.title)}</h1>
-      <div class="muted"><span class="id">${esc(keyOf(meta))}</span>. ${statusLine}${meta.trialsPerCase ? ` Target: ${plural(meta.trialsPerCase, 'run')} per case for each candidate.` : ''}</div>
+      <div class="muted"><span class="id">${esc(keyOf(meta))}</span> ${statusChip(meta.status)} ${statusLine}${meta.trialsPerCase ? ` Target: ${plural(meta.trialsPerCase, 'run')} per case for each candidate.` : ''}</div>
+      ${versionSwitcher(meta)}
+      ${current ? `<p class="notice">You're looking at v${meta.version}. <a href="${hrefEval(current)}">See the current version, v${current.version}</a>.</p>` : ''}
       ${warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join('')}
       ${verdicts}
       ${runs.length ? `
       <h2>Candidates</h2>
       <p class="lede">The setups being compared. Click one for its skills, costs and runs.</p>
-      ${candTable}
-      <details class="explain"><summary>How to read this table</summary><dl>
-        <dt>Valid runs</dt><dd>Runs that finished or failed on the agent's side. Broken runs (setup or tool crashes) are left out.</dd>
-        <dt>Pass rate</dt><dd>Share of valid runs that passed. The shaded band is the 95% range: with few runs it is wide, and two candidates whose bands overlap can't be told apart yet.</dd>
-        <dt>Avg score</dt><dd>Average score from 0 to 1, which gives partial credit where pass rate doesn't.</dd>
-        <dt>Cost per pass</dt><dd>Total agent cost divided by the number of passing runs: what one good result costs. Grading cost is not included.</dd>
-        <dt>Skill loaded</dt><dd>Share of runs where the agent actually loaded one of the candidate's skills. At 0%, the skill can't be what made the difference.</dd>
-      </dl></details>
+      ${candidatesTable(meta, s)}
       ${criteriaTable(s, names.map((n) => candLink(meta, n)))}
       <h2>Cases</h2>
       <p class="lede">Real tasks from projects, each starting from a specific commit. Click one to see its setup and how every candidate did on it.</p>
@@ -567,7 +767,7 @@
     }).join('');
 
     return `
-      <div class="crumbs"><a href="${hrefEval(meta)}">${esc(meta.title)}</a> / candidate</div>
+      <div class="crumbs">${evalCrumb(meta)} / candidate</div>
       <h1 class="id" style="font-size:22px">${esc(id)}</h1>
       <p>${describeCandidate(id)}</p>
       ${compare}
@@ -604,8 +804,6 @@
     const lc = localCase(caseId);
     const full = data.evals.find((e) => e.id === meta.id && e.version === meta.version);
     const s = summarizeEval(meta, runs, (x) => cand(x)?.skills ?? []);
-    const candRows = s.candidates.filter((c) => c.trials).map((c) => `<tr class="click" data-href="${hrefCand(meta, c.candidate)}">
-      <td>${candLink(meta, c.candidate)}</td><td>${c.passes} of ${c.valid}</td><td>${c.meanScore?.toFixed(2) ?? '–'}</td><td>${usd(c.meanCostUsd)}</td><td>${dur(c.agentSecP50)}</td></tr>`).join('');
 
     let definition;
     if (lc) {
@@ -631,11 +829,11 @@
     }
 
     return `
-      <div class="crumbs"><a href="${hrefEval(meta)}">${esc(meta.title)}</a> / case</div>
+      <div class="crumbs">${evalCrumb(meta)} / case</div>
       <h1 class="id" style="font-size:22px">${esc(caseId)}</h1>
       <p class="muted">Contributed by ${esc(caseOwner(caseId))}.</p>
       <h2>How each candidate did</h2>
-      ${candRows ? `<div class="scroll"><table><thead><tr><th>Candidate</th><th>Passed</th><th>Avg score</th><th>Cost per run</th><th>Median time</th></tr></thead><tbody>${candRows}</tbody></table></div>` : '<p class="empty">No runs yet.</p>'}
+      ${candidatesTable(meta, s, { oneCase: true })}
       ${criteriaTable(s, s.candidates.map((c) => candLink(meta, c.candidate)), { withCase: true })}
       ${definition}
       <h2>Runs</h2>
@@ -660,7 +858,7 @@
 
     const local = hasArtifacts(r.runId);
     return `
-      <div class="crumbs"><a href="${hrefEval(meta)}">${esc(meta.title)}</a> / run</div>
+      <div class="crumbs">${evalCrumb(meta)} / run</div>
       <h1><span class="${cls}">${esc(label[0].toUpperCase() + label.slice(1))}</span>, score ${r.score.toFixed(2)}</h1>
       <p>${candLink(meta, r.candidate.id)} on case ${caseLink(meta, r.case.id)}, run ${r.trial}, ${esc(when(r.startedAt))}.
         ${r.local ? 'Not published yet.' : `Published by ${esc(r.contributor)}; ${esc(EGRESS[r.egress])}.`}</p>
@@ -726,17 +924,19 @@
   function render() {
     const list = evalList();
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-    let meta = parts[0] === 'e' ? list.find((e) => keyOf(e) === parts[1]) : undefined;
-    meta ??= list[0];
-
-    document.getElementById('nav').innerHTML = list.map((e) => {
-      const n = results().filter((r) => r.eval.id === e.id && r.eval.version === e.version).length;
-      return `<a href="${hrefEval(e)}" class="${meta && keyOf(e) === keyOf(meta) ? 'active' : ''}">${esc(e.title)}
-        <small>${esc(keyOf(e))}, ${e.status}, ${plural(n, 'run')}</small></a>`;
-    }).join('') || '<p class="empty">No evals.</p>';
-
     const view = document.getElementById('view');
-    if (!meta) { view.innerHTML = '<p class="empty">The registry has no evals yet. Add one under <code>evals/</code>.</p>'; return; }
+    if (parts[0] !== 'e') {
+      view.innerHTML = homePage(list);
+      applySearch();
+      document.title = 'CrowdBench';
+      return;
+    }
+    const meta = list.find((e) => keyOf(e) === parts[1]);
+    if (!meta) {
+      view.innerHTML = `<div class="crumbs"><a href="#/">Evals</a></div><p class="empty">No eval <code>${esc(parts[1])}</code> here.</p>`;
+      document.title = 'CrowdBench';
+      return;
+    }
     const [, , kind, id] = parts;
     if (kind === 'candidate') view.innerHTML = candidatePage(meta, id);
     else if (kind === 'case') view.innerHTML = casePage(meta, id);
@@ -745,8 +945,23 @@
       const r = data.results.find((x) => x.runId === id);
       if (r) loadArtifacts(r).catch(() => {});
     } else view.innerHTML = evalPage(meta);
+    renderRunActions();
 
     document.title = `CrowdBench: ${meta.title}`;
+  }
+
+  // Filter the home page's rows in place, so the search box keeps its focus.
+  let query = '';
+  function applySearch() {
+    query = document.getElementById('search')?.value ?? query;
+    const q = query.trim().toLowerCase();
+    let shown = 0;
+    for (const tr of document.querySelectorAll('.ptable[data-table="evals"] tbody tr')) {
+      tr.hidden = !!q && !tr.dataset.search.includes(q);
+      if (!tr.hidden) shown++;
+    }
+    const none = document.getElementById('no-match');
+    if (none) none.hidden = shown > 0;
   }
 
   // Delegated, so rows and headers keep working after a table re-renders itself.
@@ -756,10 +971,20 @@
     const sort = ev.target.closest('button[data-sort]');
     if (sort) return sortBy(table, sort.dataset.sort);
     if (ev.target.closest('button[data-reset]')) return resetCols(table, ev.target.closest('[data-table]'));
+    const sel = ev.target.closest('button[data-select]');
+    if (sel) return selectRuns(sel.dataset.select);
+    const copy = ev.target.closest('button[data-copy]');
+    if (copy) {
+      navigator.clipboard?.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }, () => {});
+      return;
+    }
     const tr = ev.target.closest('tr[data-href]');
-    if (tr && !ev.target.closest('a')) location.hash = tr.dataset.href;
+    if (tr && !ev.target.closest('a, input, label, button')) location.hash = tr.dataset.href;
   });
+  viewEl.addEventListener('input', (ev) => { if (ev.target.id === 'search') applySearch(); });
   viewEl.addEventListener('change', (ev) => {
+    const pick = ev.target.closest('input[data-pick]');
+    if (pick) { pick.checked ? PICKED.add(pick.dataset.pick) : PICKED.delete(pick.dataset.pick); return renderRunActions(); }
     const cb = ev.target.closest('input[data-col]');
     if (cb) toggleCol(cb.closest('[data-table]').dataset.table, cb.dataset.col, cb.checked);
   });
@@ -771,7 +996,7 @@
     if (ev.key !== 'Escape') return;
     for (const d of document.querySelectorAll('details.cols[open]')) { d.open = false; d.querySelector('summary').focus(); }
   });
-  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { PICKED.clear(); render(); window.scrollTo(0, 0); });
   document.getElementById('local').addEventListener('change', render);
 
   fetch('./index.json', { cache: 'no-store' })
