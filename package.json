@@ -1,6 +1,6 @@
 {
   "name": "crowdbench",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Distributed, voluntary evals of skills, agents, harnesses and models",
   "type": "module",
   "private": true,
