@@ -39,6 +39,7 @@ function fakeAdapter(behavior: 'solve' | 'nothing' | 'timeout', seen?: { crowdbe
         toolCalls: 3,
         exploration: null,
         skillsInvoked: ['js-conventions', 'unrelated-builtin'],
+        modelId: 'claude-haiku-5-5',
         durationSec: 1,
       };
     },
@@ -64,6 +65,7 @@ describe('runTrial', () => {
     expect(result.case.id).toBe('acme/slugify');
     expect(result.usage.costUsd).toBe(0.01);
     expect(result.skillsInvoked).toEqual(['js-conventions']); // only the candidate's own skills
+    expect(result.candidate.modelId).toBe('claude-haiku-5-5'); // the model run, not the alias
     expect(result.details).toBeUndefined(); // egress judgment: no diff leaves
     expect(await readFile(join(artifactsDir, 'diff.patch'), 'utf8')).toContain('slugify');
   });

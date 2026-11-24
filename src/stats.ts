@@ -19,6 +19,88 @@ export function wilson(k: number, n: number, z = 1.96): Interval {
   return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
 }
 
+/** Valid runs and passes of one case. */
+export interface CaseTally {
+  runs: number;
+  passes: number;
+}
+
+/**
+ * How alike runs of the same case are (intra-case correlation of pass/fail, ANOVA estimator), in [0, 1].
+ * Runs of one case share its difficulty, so they are not independent samples of the candidate.
+ * 1 for a single case (nothing says how other cases would go); 0 when every run has the same outcome,
+ * where the estimate tends to 0 as variation vanishes (so one failure never makes the interval narrower).
+ */
+export function caseCorrelation(cases: CaseTally[]): number {
+  const g = cases.length;
+  const n = cases.reduce((a, c) => a + c.runs, 0);
+  if (g < 2) return 1;
+  if (n === g) return 0; // one run per case: nothing to correlate
+  const p = cases.reduce((a, c) => a + c.passes, 0) / n;
+  const between = cases.reduce((a, c) => a + c.runs * (c.passes / c.runs - p) ** 2, 0) / (g - 1);
+  const within = cases.reduce((a, c) => a + c.passes * (1 - c.passes / c.runs), 0) / (n - g);
+  const m0 = (n - cases.reduce((a, c) => a + c.runs * c.runs, 0) / n) / (g - 1);
+  const denom = between + (m0 - 1) * within;
+  if (denom <= 0) return 0;
+  return Math.min(1, Math.max(0, (between - within) / denom));
+}
+
+/**
+ * Number of independent runs the data is worth: runs divided by the design effect
+ * 1 + (Σ runs² / runs − 1) × correlation. Equals the run count when cases have one run each
+ * or runs don't correlate, and the case count when runs of a case always agree.
+ */
+export function effectiveRuns(cases: CaseTally[]): number {
+  const n = cases.reduce((a, c) => a + c.runs, 0);
+  if (n === 0) return 0;
+  const deff = 1 + (cases.reduce((a, c) => a + c.runs * c.runs, 0) / n - 1) * caseCorrelation(cases);
+  return n / deff;
+}
+
+/** 95% Wilson interval of the pass rate, on the effective number of runs rather than the raw count. */
+export function caseAwareInterval(cases: CaseTally[]): Interval {
+  const n = cases.reduce((a, c) => a + c.runs, 0);
+  if (n === 0) return wilson(0, 0);
+  const rate = cases.reduce((a, c) => a + c.passes, 0) / n;
+  const eff = effectiveRuns(cases);
+  return wilson(rate * eff, eff);
+}
+
+/** Reliability is reported as pass^k for this k: the chance that this many runs in a row all pass. */
+export const PASS_K = 3;
+
+export interface PassAllK {
+  k: number;
+  /** Mean over cases of the chance that k runs of the case, drawn without replacement, all pass. */
+  rate: number;
+  /** Cases with at least k valid runs, the only ones it can be computed on. */
+  cases: number;
+}
+
+/** pass^k per case (unbiased: C(passes, k) / C(runs, k)), averaged over cases with at least k runs. */
+export function passAllK(cases: CaseTally[], k = PASS_K): PassAllK | null {
+  const usable = cases.filter((c) => c.runs >= k);
+  if (usable.length === 0) return null;
+  const perCase = usable.map((c) => {
+    let r = 1;
+    for (let i = 0; i < k; i++) r *= Math.max(0, c.passes - i) / (c.runs - i);
+    return r;
+  });
+  return { k, rate: perCase.reduce((a, b) => a + b, 0) / perCase.length, cases: usable.length };
+}
+
+/** Valid runs and passes per case. */
+export function tallyByCase(results: Result[]): CaseTally[] {
+  const by = new Map<string, CaseTally>();
+  for (const r of results.filter((r) => !INFRA.has(r.status))) {
+    const t = by.get(r.case.id) ?? { runs: 0, passes: 0 };
+    t.runs++;
+    if (r.passed) t.passes++;
+    by.set(r.case.id, t);
+  }
+  return [...by.values()];
+}
+
 export function percentile(values: number[], p: number): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -34,12 +116,19 @@ const mean = (values: number[]): number | null =>
 export interface CandidateStats {
   candidate: string;
   candidateHashes: string[];
+  /** Models the harness actually ran, over results that recorded it: more than one means an alias moved. */
+  modelIds: string[];
   trials: number;
   valid: number;
   infraErrors: number;
   passes: number;
   successRate: number | null;
+  /** 95% interval of the pass rate, counting runs of the same case as related (see effectiveRuns). */
   successInterval: Interval | null;
+  /** What the valid runs are worth as independent samples, given how alike runs of a case are. */
+  effectiveRuns: number | null;
+  /** Chance that PASS_K runs of a case in a row all pass: reliability, not just capability. */
+  passAll: PassAllK | null;
   meanScore: number | null;
   meanCostUsd: number | null;
   costPerSuccessUsd: number | null;
@@ -94,16 +183,20 @@ export function candidateStats(candidate: string, results: Result[], hasSkills =
   const costs = valid.map((r) => r.usage.costUsd).filter((c): c is number => c !== null);
   const explored = valid.map((r) => r.exploration).filter((e): e is Exploration => e != null);
   const totalCost = costs.reduce((a, b) => a + b, 0);
+  const tallies = tallyByCase(valid);
   const evalCosts = valid.map((r) => r.evalUsage.costUsd).filter((c): c is number => c !== null);
   return {
     candidate,
     candidateHashes: [...new Set(results.map((r) => r.candidate.hash))],
+    modelIds: [...new Set(results.map((r) => r.candidate.modelId).filter((m): m is string => !!m))].sort(),
     trials: results.length,
     valid: valid.length,
     infraErrors: results.length - valid.length,
     passes,
     successRate: valid.length ? passes / valid.length : null,
-    successInterval: valid.length ? wilson(passes, valid.length) : null,
+    successInterval: valid.length ? caseAwareInterval(tallies) : null,
+    effectiveRuns: valid.length ? effectiveRuns(tallies) : null,
+    passAll: passAllK(tallies),
     meanScore: mean(valid.map((r) => r.score)),
     meanCostUsd: mean(costs),
     costPerSuccessUsd: passes && costs.length === valid.length ? totalCost / passes : null,

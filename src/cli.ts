@@ -263,10 +263,10 @@ function printTrial(r: Result, artifactsDir: string) {
 
 function printSummary(results: Result[]) {
   const ids = [...new Set(results.map((r) => r.candidate.id))];
-  const rows = [['candidate', 'valid', 'success', 'score', 'cost/trial', 'cost/success', 'agent p50', 'skill used']];
+  const rows = [['candidate', 'valid', 'success', 'pass^3', 'score', 'cost/trial', 'cost/success', 'agent p50', 'skill used']];
   const stats = ids.map((id) => candidateStats(id, results.filter((r) => r.candidate.id === id)));
   for (const s of stats) {
-    rows.push([s.candidate, `${s.valid}/${s.trials}`, fmt.pct(s.successRate), s.meanScore?.toFixed(2) ?? '–',
+    rows.push([s.candidate, `${s.valid}/${s.trials}`, fmt.pct(s.successRate), fmt.pct(s.passAll?.rate ?? null), s.meanScore?.toFixed(2) ?? '–',
       fmt.usd(s.meanCostUsd), fmt.usd(s.costPerSuccessUsd), fmt.sec(s.agentSecP50), fmt.pct(s.skillUseRate)]);
   }
   console.log(`\n${table(rows)}`);

@@ -615,6 +615,8 @@
       { key: 'infraErrors', label: 'Broken runs', get: (c) => c.infraErrors },
       { key: 'passes', label: 'Passes', get: (c) => c.passes },
       { key: 'passRate', label: 'Pass rate', on: true, hl: true, get: (c) => c.successRate, cell: (c) => rateBar(c.successRate, c.successInterval) },
+      { key: 'passAll', label: 'Passes 3 in a row', on: true, get: (c) => c.passAll?.rate, missing: '<span class="muted">n/a</span>',
+        cell: (c) => `${pct(c.passAll.rate)}<small>over ${plural(c.passAll.cases, 'case')}</small>` },
       { key: 'vsBaseline', label: 'Vs baseline', get: (c) => c.delta?.successRate, cell: (c) => pts(c.delta.successRate) },
       { key: 'meanScore', label: 'Avg score', on: true, get: (c) => c.meanScore, cell: (c) => c.meanScore.toFixed(2) },
       { key: 'costPerRun', label: 'Cost per run', on: true, get: (c) => c.meanCostUsd, cell: (c) => usd(c.meanCostUsd) },
@@ -716,6 +718,7 @@
     const warnings = [];
     if (s.mixedEvalHashes) warnings.push('This eval was edited without changing its version number, so some runs used a different task or scoring.');
     for (const c of s.candidates) if (c.candidateHashes.length > 1) warnings.push(`${c.candidate} changed between runs (a skill or the agent tool was updated), so its runs are not all comparable.`);
+    for (const c of s.candidates) if (c.modelIds.length > 1) warnings.push(`${c.candidate} ran on different models (${c.modelIds.join(', ')}): its model setting is an alias that moved to a newer model, so its runs are not all comparable.`);
 
     return `
       <div class="crumbs"><a href="#/">Evals</a></div>
@@ -774,7 +777,8 @@
       <h2>Results in this eval</h2>
       ${st.trials ? `<div class="panel"><div class="stats">
         <div class="stat"><div class="v">${st.valid}</div><div class="k">valid runs${st.infraErrors ? `, plus ${st.infraErrors} broken` : ''}</div></div>
-        <div class="stat"><div class="v">${pct(st.successRate)}</div><div class="k">passed (95% range ${pct(st.successInterval?.low)}–${pct(st.successInterval?.high)})</div></div>
+        <div class="stat"><div class="v">${pct(st.successRate)}</div><div class="k">passed (95% range ${pct(st.successInterval?.low)}–${pct(st.successInterval?.high)}, worth ${st.effectiveRuns?.toFixed(1) ?? '–'} independent runs since runs of a case are alike)</div></div>
+        <div class="stat"><div class="v">${st.passAll ? pct(st.passAll.rate) : 'n/a'}</div><div class="k">chance 3 runs in a row pass${st.passAll ? `, over ${plural(st.passAll.cases, 'case')} with 3+ runs` : ' (no case has 3 runs yet)'}</div></div>
         <div class="stat"><div class="v">${st.meanScore?.toFixed(2) ?? '–'}</div><div class="k">average score</div></div>
         <div class="stat"><div class="v">${usd(st.meanCostUsd)}</div><div class="k">agent cost per run</div></div>
         <div class="stat"><div class="v">${usd(st.costPerSuccessUsd)}</div><div class="k">agent cost per passing run</div></div>
@@ -791,7 +795,7 @@
       <h2>Setup</h2>
       <div class="panel"><dl class="facts">
         <dt>Agent tool</dt><dd>${esc(c?.harness.type ?? '?')}${[...new Set(runs.map((r) => r.candidate.harnessVersion))].map((v) => ` <code>${esc(v)}</code>`).join('')}</dd>
-        <dt>Model</dt><dd><code>${esc(c?.model ?? '?')}</code></dd>
+        <dt>Model</dt><dd><code>${esc(c?.model ?? '?')}</code>${st.modelIds.length ? `, ran as ${st.modelIds.map((m) => `<code>${esc(m)}</code>`).join(', ')}` : ''}</dd>
         <dt>Extra arguments</dt><dd>${c?.harness.args?.length ? `<code>${esc(c.harness.args.join(' '))}</code>` : '<span class="muted">none</span>'}</dd>
         <dt>Fingerprints</dt><dd>${st.candidateHashes.map((h) => `<code>${esc(h)}</code>`).join(', ') || '–'}<br><span class="muted">Changes whenever the model, tool version or a skill's files change. Runs are only counted together when it matches.</span></dd>
       </dl></div>
@@ -860,7 +864,7 @@
     return `
       <div class="crumbs">${evalCrumb(meta)} / run</div>
       <h1><span class="${cls}">${esc(label[0].toUpperCase() + label.slice(1))}</span>, score ${r.score.toFixed(2)}</h1>
-      <p>${candLink(meta, r.candidate.id)} on case ${caseLink(meta, r.case.id)}, run ${r.trial}, ${esc(when(r.startedAt))}.
+      <p>${candLink(meta, r.candidate.id)} on case ${caseLink(meta, r.case.id)}, run ${r.trial}, ${esc(when(r.startedAt))}${r.candidate.modelId ? `, model <code>${esc(r.candidate.modelId)}</code>` : ''}${r.evaluators.some((e) => e.modelId) ? `, judged by <code>${[...new Set(r.evaluators.map((e) => e.modelId).filter(Boolean))].map(esc).join(', ')}</code>` : ''}.
         ${r.local ? 'Not published yet.' : `Published by ${esc(r.contributor)}; ${esc(EGRESS[r.egress])}.`}</p>
       ${STATUS[r.status] ? `<p class="warn">${esc(STATUS[r.status][1])}${r.error && r.error !== r.status ? ` ${esc(r.error)}` : ''}</p>` : ''}
       ${r.rescoredAt ? `<p class="muted">Graded again on ${esc(when(r.rescoredAt))}, with the case's checks then; the agent's run is unchanged.</p>` : ''}

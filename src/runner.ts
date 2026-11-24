@@ -231,6 +231,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
   let toolCalls: number | null = null;
   let exploration: Exploration | null = null;
   let skillsInvoked: string[] = [];
+  let modelId: string | null = null;
   let evaluators: EvaluatorResult[] = [];
   let score = 0;
   let diff = '';
@@ -272,6 +273,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
       exploration = out.exploration;
       const candidateSkills = new Set(candidate.skills.map((s) => s.name));
       skillsInvoked = out.skillsInvoked.filter((s) => candidateSkills.has(s));
+      modelId = out.modelId;
       agentSec = out.durationSec;
     }
 
@@ -327,6 +329,7 @@ export async function runTrial(opts: TrialOptions): Promise<TrialOutcome> {
       harness: candidate.adapter.name,
       harnessVersion: candidate.harnessVersion,
       model: candidate.def.model,
+      ...(modelId ? { modelId } : {}),
     },
     case: { id: caseFullId(project, caseDef.id), hash: kase.hash, checked: opts.checked },
     contributor: project.config.contributor,

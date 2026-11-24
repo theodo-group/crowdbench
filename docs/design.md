@@ -340,7 +340,9 @@ concurrent contributors never produce merge conflicts.
   "schema": 1,
   "runId": "2026-09-27T10-12-03Z-7f3a",
   "eval": { "id": "add-api-endpoint", "version": 1, "hash": "…" },
-  "candidate": { "id": "cc-sonnet-scaffolder-v2", "hash": "…", "harness": "claude-code", "harnessVersion": "2.1.283", "model": "sonnet" },
+  "candidate": { "id": "cc-sonnet-scaffolder-v2", "hash": "…", "harness": "claude-code", "harnessVersion": "2.1.283",
+                 "model": "sonnet",               // the candidate's setting, possibly an alias
+                 "modelId": "claude-sonnet-5-5" }, // the model actually run; absent if unknown or older
   "case": { "id": "acme-billing/invoices-endpoint", "hash": "…", "checked": true },
   "contributor": "acme-billing",
   "trial": 2,
@@ -348,7 +350,7 @@ concurrent contributors never produce merge conflicts.
   "score": 0.85,
   "passed": true,
   "evaluators": [ { "type": "command", "weight": 0.7, "score": 1 },
-                  { "type": "llm-judge", "weight": 0.3, "score": 0.5, "reason": "…",
+                  { "type": "llm-judge", "weight": 0.3, "score": 0.5, "reason": "…", "modelId": "claude-sonnet-5-5",
                     "criteria": [ { "name": "Follows the routing conventions", "weight": 1, "passed": true, "reason": "…" },
                                   { "name": "Handles errors the project's way", "weight": 1, "passed": false, "reason": "…" } ] } ],
   "usage": { "inputTokens": 41200, "outputTokens": 1800, "cacheReadTokens": 350000,
@@ -368,6 +370,12 @@ concurrent contributors never produce merge conflicts.
 }
 ```
 
+**Resolved models.** A candidate's (or judge's) `model` may be an alias such as `sonnet`, which moves to
+newer models over time, so findings about it expire. `modelId` records the model that actually ran: for
+the agent, from Claude Code's init event; for the judge, the model in the result's `modelUsage` that
+produced the most output. The candidate hash, computed before the run, can't see an alias move, so the
+dashboard warns when a candidate's results ran on more than one `modelId`.
+
 **Status semantics.** `timeout` and `budget_exceeded` count as failures (score 0).
 `setup_error`, `harness_error` and `eval_error` come from the infrastructure, not the agent: they are
 **excluded** from success metrics and shown separately.
@@ -380,7 +388,18 @@ concurrent contributors never produce merge conflicts.
 
 Per eval × candidate, over valid trials:
 
-- **success rate** (passed / valid) with a 95% Wilson interval,
+- **success rate** (passed / valid) with a 95% interval that accounts for runs of the same case being
+  related: runs of a case share its difficulty, so 20 runs of one case are not 20 independent samples.
+  The Wilson interval is computed on the **effective number of runs**, `runs / (1 + (Σ runsᵢ² / runs − 1) ρ)`,
+  where ρ is the intra-case correlation of pass/fail (ANOVA estimator, clamped to [0, 1]). With one run
+  per case, or outcomes that vary as much within cases as between them, it is the run count; when runs
+  of a case always agree, it is the case count. A single case counts as one run (ρ = 1: nothing says how
+  other cases would go); when every run has the same outcome, ρ is 0, the value the estimate tends to as
+  variation vanishes, so one failure never narrows the interval. The verdicts below use this interval, so piling
+  runs onto one case no longer makes a difference look significant,
+- **pass^3**: the chance that 3 runs of a case in a row all pass (per case `C(passes, 3) / C(runs, 3)`,
+  averaged over cases with at least 3 valid runs). Reliability rather than capability: 75% per run is
+  about 42% three times in a row,
 - **mean score** (partial success),
 - **cost**: mean per trial, and **cost per success** = total cost / passes,
 - **tokens**: input / output / cache, mean per trial,
@@ -528,4 +547,7 @@ Pages deployment, CI runner.
   Currently one case = one eval; duplicating a case file is cheap.
 - A price table for recomputing cost is needed once there's more than one harness.
 - Minimum trials before a delta is shown as significant (the dashboard currently shows
-  intervals and leaves the judgment to the reader).
+  intervals and leaves the judgment to the reader). The case-aware interval makes more cases,
+  not more runs per case, the way to a conclusive verdict; `crowd list` could rank missing trials
+  by how much they would narrow an inconclusive comparison.
+- The paired delta vs baseline has no interval yet; a case-level bootstrap would give one.

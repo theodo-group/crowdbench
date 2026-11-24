@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Result } from '../src/schema.js';
-import { candidateStats, criterionStats, pairedDelta, percentile, summarizeEval, verdict, wilson } from '../src/stats.js';
+import {
+  caseAwareInterval, caseCorrelation, candidateStats, criterionStats, effectiveRuns, pairedDelta, passAllK, percentile,
+  summarizeEval, verdict, wilson,
+} from '../src/stats.js';
 
 function result(over: Partial<Omit<Result, 'candidate'>> & { candidate: string; caseId: string }): Result {
   const { candidate, caseId, ...rest } = over;
@@ -95,13 +98,20 @@ it('summarizeEval builds per-case rows and deltas', () => {
 });
 
 describe('verdict', () => {
-  const many = (candidate: string, passes: number, n: number) =>
-    Array.from({ length: n }, (_, i) => result({ candidate, caseId: 'c1', passed: i < passes, score: i < passes ? 1 : 0 }));
+  // One run per case by default; `oneCase` puts every run on the same case.
+  const many = (candidate: string, passes: number, n: number, oneCase = false) =>
+    Array.from({ length: n }, (_, i) =>
+      result({ candidate, caseId: oneCase ? 'c1' : `c${i}`, passed: i < passes, score: i < passes ? 1 : 0 }));
   it('is better only when intervals do not overlap', () => {
     const a = many('a', 20, 20);
     const b = many('b', 4, 20);
     const v = verdict(candidateStats('a', a), candidateStats('b', b), pairedDelta(a, b));
     expect(v.kind).toBe('better');
+  });
+  it('is inconclusive when all the runs come from a single case', () => {
+    const a = many('a', 20, 20, true);
+    const b = many('b', 4, 20, true);
+    expect(verdict(candidateStats('a', a), candidateStats('b', b), pairedDelta(a, b)).kind).toBe('inconclusive');
   });
   it('is inconclusive with few runs, and says why', () => {
     const a = many('a', 3, 3);
@@ -130,5 +140,72 @@ describe('criterionStats', () => {
       { name: 'style', judged: 2, passes: 1, rate: 0.5 },
     ]);
     expect(candidateStats('a', [judged([false, true])]).criteria.map((c) => c.passes)).toEqual([0, 1]);
+  });
+});
+
+describe('case-aware intervals', () => {
+  const t = (runs: number, passes: number) => ({ runs, passes });
+
+  it('treats one run per case as independent', () => {
+    const cases = Array.from({ length: 10 }, (_, i) => t(1, i < 8 ? 1 : 0));
+    expect(caseCorrelation(cases)).toBe(0);
+    expect(effectiveRuns(cases)).toBe(10);
+    expect(caseAwareInterval(cases)).toEqual(wilson(8, 10));
+  });
+
+  it('counts cases, not runs, when runs of a case always agree', () => {
+    const cases = [t(3, 3), t(3, 3), t(3, 0), t(3, 3), t(3, 0)];
+    expect(caseCorrelation(cases)).toBe(1);
+    expect(effectiveRuns(cases)).toBeCloseTo(5);
+    expect(caseAwareInterval(cases).low).toBeCloseTo(wilson(3, 5).low);
+  });
+
+  it('is as wide as one run for a single case, however many runs it has', () => {
+    expect(effectiveRuns([t(20, 20)])).toBeCloseTo(1);
+    expect(caseAwareInterval([t(20, 20)]).low).toBeLessThan(0.3);
+  });
+
+  it('does not narrow the interval when a run fails', () => {
+    const allPass = caseAwareInterval([t(5, 5), t(5, 5)]);
+    const oneFail = caseAwareInterval([t(5, 5), t(5, 4)]);
+    expect(oneFail.high - oneFail.low).toBeGreaterThanOrEqual(allPass.high - allPass.low);
+  });
+
+  it('keeps nearly all runs when outcomes vary within cases', () => {
+    const cases = [t(4, 2), t(4, 2), t(4, 2), t(4, 2)];
+    expect(caseCorrelation(cases)).toBe(0);
+    expect(effectiveRuns(cases)).toBeCloseTo(16);
+  });
+
+  it('widens the candidate interval when passes cluster in some cases', () => {
+    const rs = ['c1', 'c2', 'c3', 'c4'].flatMap((c, i) =>
+      [1, 2, 3].map(() => result({ candidate: 'a', caseId: c, passed: i < 2, score: i < 2 ? 1 : 0 })),
+    );
+    const s = candidateStats('a', rs);
+    const naive = wilson(6, 12);
+    expect(s.effectiveRuns).toBeCloseTo(4);
+    expect(s.successInterval!.high - s.successInterval!.low).toBeGreaterThan(naive.high - naive.low);
+  });
+});
+
+describe('passAllK', () => {
+  const t = (runs: number, passes: number) => ({ runs, passes });
+  it('is the chance that k runs drawn from the case all pass', () => {
+    expect(passAllK([t(3, 3)])!.rate).toBe(1);
+    expect(passAllK([t(3, 2)])!.rate).toBe(0);
+    expect(passAllK([t(4, 3)])!.rate).toBeCloseTo(0.25); // C(3,3)/C(4,3)
+  });
+  it('averages over cases with at least k runs, and is null without any', () => {
+    expect(passAllK([t(3, 3), t(3, 0), t(2, 2)])).toEqual({ k: 3, rate: 0.5, cases: 2 });
+    expect(passAllK([t(2, 2)])).toBeNull();
+  });
+  it('is part of the candidate stats, with the models actually run', () => {
+    const rs = [1, 2, 3].map((i) => {
+      const r = result({ candidate: 'a', caseId: 'c1' });
+      return { ...r, candidate: { ...r.candidate, modelId: i === 3 ? 'claude-sonnet-5-5' : 'claude-sonnet-5' } };
+    });
+    const s = candidateStats('a', rs);
+    expect(s.passAll).toEqual({ k: 3, rate: 1, cases: 1 });
+    expect(s.modelIds).toEqual(['claude-sonnet-5', 'claude-sonnet-5-5']);
   });
 });

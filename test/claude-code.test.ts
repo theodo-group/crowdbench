@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editsFiles, heartbeat, mapStatus, StreamParser } from '../src/harness/claude-code.js';
+import { editsFiles, heartbeat, mapStatus, StreamParser, mainModelOf } from '../src/harness/claude-code.js';
 
 describe('StreamParser', () => {
   it('reads usage and cost from the result event', () => {
@@ -158,4 +158,16 @@ it('formats a heartbeat line from the stream so far', () => {
     }),
   );
   expect(heartbeat(p, 150)).toBe('agent 2m30s · 1 turns · 1 tool calls · 12.3k out tokens · last: Bash');
+});
+
+describe('mainModelOf', () => {
+  it('keeps a full model id that was asked for', () => {
+    expect(mainModelOf({ 'claude-sonnet-5-5': { outputTokens: 1 }, 'claude-haiku-5-5': { outputTokens: 99 } }, 'claude-sonnet-5-5'))
+      .toBe('claude-sonnet-5-5');
+  });
+  it('resolves an alias to the model that produced the most output', () => {
+    expect(mainModelOf({ 'claude-haiku-5-5': { outputTokens: 40 }, 'claude-sonnet-5-5': { outputTokens: 900 } }, 'sonnet'))
+      .toBe('claude-sonnet-5-5');
+  });
+  it('is null without model usage', () => expect(mainModelOf(undefined, 'sonnet')).toBeNull());
 });

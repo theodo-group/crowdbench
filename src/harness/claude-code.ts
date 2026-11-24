@@ -26,7 +26,7 @@ export interface ResultEvent {
   duration_ms?: number;
   usage?: ApiUsage;
   /** Per-model totals, including each model's context window. */
-  modelUsage?: Record<string, { contextWindow?: number; maxOutputTokens?: number }>;
+  modelUsage?: Record<string, { contextWindow?: number; maxOutputTokens?: number; outputTokens?: number; costUSD?: number }>;
   result?: string;
   structured_output?: unknown;
 }
@@ -61,6 +61,19 @@ export function contextWindowOf(modelUsage: ResultEvent['modelUsage'], model: st
     .map((m) => m?.contextWindow)
     .filter((w): w is number => typeof w === 'number');
   return all.length ? Math.max(...all) : null;
+}
+
+/**
+ * Model that did the work, from the result's modelUsage: the one asked for if it is a full id,
+ * else the one with the most output (helpers such as a small model for titles produce little).
+ */
+export function mainModelOf(modelUsage: ResultEvent['modelUsage'], model: string | undefined): string | null {
+  if (!modelUsage) return null;
+  if (model && modelUsage[model]) return model;
+  const ranked = Object.entries(modelUsage).sort(
+    ([, a], [, b]) => (b?.outputTokens ?? 0) - (a?.outputTokens ?? 0) || (b?.costUSD ?? 0) - (a?.costUSD ?? 0),
+  );
+  return ranked[0]?.[0] ?? null;
 }
 
 /** Tools that change files: the first call to one ends the agent's exploration. */
@@ -271,6 +284,7 @@ export const claudeCode: HarnessAdapter = {
         toolCalls: parser.toolCalls(),
         exploration: parser.exploration(),
         skillsInvoked: parser.skillsInvoked(),
+        modelId: parser.model ?? mainModelOf(parser.result?.modelUsage, undefined),
         durationSec: parser.result?.duration_ms ? parser.result.duration_ms / 1000 : r.durationSec,
         error: status === 'harness_error' ? (r.stderr.trim() || parser.result?.result || `exit ${r.code}`).slice(0, 2000) : undefined,
       };
@@ -282,6 +296,7 @@ export const claudeCode: HarnessAdapter = {
         toolCalls: null,
         exploration: parser.exploration(),
         skillsInvoked: [],
+        modelId: parser.model ?? null,
         durationSec: 0,
         error: String(err),
       };

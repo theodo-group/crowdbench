@@ -198,13 +198,19 @@ export interface EvaluatorResult {
   error?: string;
   /** Per-criterion verdicts of a judge with `criteria`, in definition order. */
   criteria?: CriterionResult[];
+  /** Model the judge actually ran (its `model` may be an alias); absent when unknown or older. */
+  modelId?: string;
 }
 
 export interface Result {
   schema: 1;
   runId: string;
   eval: { id: string; version: number; hash: string };
-  candidate: { id: string; hash: string; harness: string; harnessVersion: string; model: string };
+  /**
+   * `model` is the candidate's setting, possibly an alias that moves to newer models over time;
+   * `modelId` is the model the harness actually ran (absent when unknown or older).
+   */
+  candidate: { id: string; hash: string; harness: string; harnessVersion: string; model: string; modelId?: string };
   case: { id: string; hash: string; checked: boolean };
   contributor: string;
   trial: number;

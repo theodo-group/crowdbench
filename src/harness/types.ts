@@ -29,6 +29,8 @@ export interface AgentOutput {
   exploration: Exploration | null;
   /** Skills the agent actually loaded (not just had available). */
   skillsInvoked: string[];
+  /** Model the harness actually ran (the candidate's `model` may be an alias); null when unknown. */
+  modelId: string | null;
   durationSec: number;
   error?: string;
 }

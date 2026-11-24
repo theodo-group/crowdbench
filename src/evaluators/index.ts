@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { z } from 'zod';
-import { claudePrint } from '../harness/claude-code.js';
+import { claudePrint, mainModelOf } from '../harness/claude-code.js';
 import { addUsage, emptyUsage } from '../harness/types.js';
 import type { Exec } from '../sandbox.js';
 import type { CommandEvaluator, Criterion, CriterionResult, Evaluator, EvaluatorResult, JudgeEvaluator, Usage } from '../schema.js';
@@ -144,7 +144,7 @@ export async function runJudge(
   ev: z.infer<typeof JudgeEvaluator>,
   ctx: EvalContext,
 ): Promise<{ result: EvaluatorResult; usage: Usage }> {
-  const base = { type: ev.type, weight: ev.weight };
+  const base: EvaluatorResult = { type: ev.type, weight: ev.weight, score: 0 };
   const cwd = join(ctx.scratchDir, 'judge');
   await mkdir(cwd, { recursive: true });
   const r = await claudePrint({
@@ -156,6 +156,8 @@ export async function runJudge(
     timeoutSec: ev.timeoutSec,
     exec: ctx.exec,
   });
+  const modelId = mainModelOf(r.result?.modelUsage, ev.model);
+  if (modelId) base.modelId = modelId;
   if (!r.ok) return { result: { ...base, score: 0, error: `judge failed: ${r.error}` }, usage: r.usage };
   let verdict: any = r.result?.structured_output;
   if (!verdict) {
