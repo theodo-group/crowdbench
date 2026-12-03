@@ -5,3 +5,8 @@ examples/registry/results/*
 !examples/registry/results/.gitkeep
 .demo/
 __pycache__/
+
+# Private infrastructure (kept on the maintainer machine only)
+CLAUDE.local.md
+.claude/skills/hosted-dashboard/
+deploy/gcp.sh

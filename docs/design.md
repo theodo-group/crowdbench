@@ -442,9 +442,9 @@ all result files plus evals and candidates). It can be hosted three ways:
    slim `dashboard` image (Dockerfile stage: `serve` only) to Artifact Registry;
    on every push to its `main`, crowdbench-registry builds `FROM` it with its files
    copied into `/registry` and deploys to Cloud Run, behind IAP (Google sign-in,
-   `@company-domain`). No GitHub credential in GCP, no sync loop: each revision is one
+   restricted to the company domain). No GitHub credential in GCP, no sync loop: each revision is one
    registry commit. GitHub Actions authenticate with Workload Identity Federation.
-   Setup: `deploy/gcp.sh`.
+   Setup: a private provisioning script.
 3. **GitHub Pages / Actions**: an Action builds `index.json` on push to
    `results/` and publishes the page (only if the registry may be public, or
    with Pages access control on a private repo).
@@ -536,7 +536,7 @@ crowdbench-registry/           # separate GitHub repo: the data
 6. `serve` + client-side dashboard with the metrics above.
 7. Native CLI with a per-command sandbox choice (`os` via sandbox-runtime, `docker`, `none`);
    the CrowdBench image (Node + git + Claude Code) backs `--sandbox docker`.
-8. Hosted dashboard on Cloud Run behind IAP, deployed by the registry (`deploy/gcp.sh`).
+8. Hosted dashboard on Cloud Run behind IAP, deployed by the registry.
 
 Out of MVP: metering proxy, other harnesses, `publish` via API, signatures,
 Pages deployment, CI runner.

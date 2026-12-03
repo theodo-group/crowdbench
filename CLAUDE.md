@@ -20,10 +20,9 @@ docker build --target runtime -t crowdbench:latest .     # image used by --sandb
   only the trial dir, under `<project>/.crowdbench/local/work/` (so under `$HOME` for Colima); the CLI stays on the host
   and the project is never mounted. Use `.demo/` (gitignored) for manual runs, not /tmp.
 - `--sandbox os` can't run inside a container (no user namespaces): test it on the host.
-- Dashboard: `bin/crowd serve` listens on `127.0.0.1:4700`, routed by portless as https://localhost
-  (`portless alias crowdbench 4700`).
-- Hosted dashboard: Cloud Run in GCP `GCP_PROJECT`, behind IAP, deployed by crowdbench-registry — see the
-  `hosted-dashboard` project skill (`.claude/skills/hosted-dashboard/`).
+- Dashboard: `bin/crowd serve` listens on `127.0.0.1:4700` by default.
+- Hosted dashboard: Cloud Run behind IAP, deployed by crowdbench-registry. Infrastructure details are private
+  (`CLAUDE.local.md`, gitignored).
 
 ## Code map
 
