@@ -186,3 +186,7 @@ mkdir -p .demo && cp -R examples/registry .demo/registry
 examples/demo-project/create.sh "$PWD/.demo/demo-project" demo
 cd .demo/demo-project && CROWDBENCH_REGISTRY=../registry ../../bin/crowd list
 ```
+
+## License
+
+CrowdBench is licensed under the [Apache License 2.0](LICENSE).

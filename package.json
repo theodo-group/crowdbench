@@ -4,6 +4,7 @@
   "description": "Distributed, voluntary evals of skills, agents, harnesses and models",
   "type": "module",
   "private": true,
+  "license": "Apache-2.0",
   "bin": {
     "crowdbench": "dist/cli.js",
     "crowd": "dist/cli.js"
