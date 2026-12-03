@@ -1,0 +1,21 @@
+package-lock.json
+  s_e2c23a426931ca::t_5b68377f8f3749 3,9
+package.json
+  s_e2c23a426931ca::t_b8a9e97641800c 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52c36818f7e5d276e43b271ceaae03d2f7b23afd",
+  "prompts": {},
+  "sessions": {
+    "s_e2c23a426931ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d499474d-fc0a-4206-bbce-d1d13f40590c",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Marek Kalnik <marek.kalnik@theodo.com>"
+    }
+  }
+}
